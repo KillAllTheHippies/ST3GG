@@ -11,9 +11,9 @@
         matryoshka: ['Nested image payloads', 'Wrap a secret inside successive steganographic image layers.'],
         godmode: ['SPECTER', 'Encode and decode with a channel cipher.'],
         textlab: ['Text Lab', 'Hide messages inside text and pass the output to other payload editors.'],
-        aiagent: ['Agent', 'Reveal or conceal using your selected models. Transfers prepare inputs; you start the request.'],
-        configuration: ['Configuration', 'One connection, with shared analysis, image and planning models.'],
-        knowledgebase: ['Knowledgebase', 'Browse analysis guides, metadata acronyms and PNG chunk explanations.']
+        aiagent: ['Agent', 'Reveal or conceal using your selected models.'],
+        configuration: ['Configuration'],
+        knowledgebase: ['Knowledgebase']
     };
     function el(tag, text, className) { const e = document.createElement(tag); if (text) e.textContent = text; if (className) e.className = className; return e; }
     function button(label, run, host) { const b = el('button', label, 'btn btn-secondary'); b.type = 'button'; b.onclick = run; host.append(b); return b; }
@@ -161,8 +161,11 @@
         document.querySelector('.tabs').after(bar);
         const refresh = () => {
             const tab = document.querySelector('.tabs .tab.active')?.dataset.tab || 'encode';
-            const [name, description] = descriptions[tab] || descriptions.encode;
-            bar.querySelector('strong').textContent = name; bar.querySelector('p').textContent = description;
+            const [name, description = ''] = descriptions[tab] || descriptions.encode;
+            bar.querySelector('strong').textContent = name;
+            const descriptionElement = bar.querySelector('.workflow-description');
+            descriptionElement.textContent = description;
+            descriptionElement.hidden = !description;
             $('work-count').textContent = `Your work · ${T.sources().length}`;
         };
         document.querySelectorAll('.tabs .tab').forEach(tab => tab.addEventListener('click', refresh));

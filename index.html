@@ -8,8 +8,8 @@
     <link rel="stylesheet" href="st3gg-navigation.css?v=20261106-tabs2">
     <link rel="stylesheet" href="st3gg-analysis.css?v=20261104-terms1">
     <link rel="stylesheet" href="st3gg-knowledge.css?v=20261106-navigation1">
-    <link rel="stylesheet" href="st3gg-workflow.css?v=20261219-models1">
-    <link rel="stylesheet" href="st3gg-local-data.css?v=20261207-1">
+    <link rel="stylesheet" href="st3gg-workflow.css?v=20261219-advanced-limits">
+    <link rel="stylesheet" href="st3gg-local-data.css?v=20261219-browser-storage">
     <link rel="stylesheet" href="st3gg-agent-models.css?v=20261219-models1">
     <link rel="stylesheet" href="polyglot-workspace.css?v=20261218-comment-accent">
     <style>
@@ -3053,9 +3053,8 @@
                     <div class="form-group">
                         <label for="planning-model">Vision / planning model</label>
                         <input type="text" class="input" id="planning-model" placeholder="Use the analysis model unless overridden">
-                        <p class="text-muted">Used for image sequence planning. A run may override this choice.</p>
+                        <p class="text-muted">Used for image sequence planning.</p>
                     </div>
-                    <p class="workflow-settings-note">Connection and model choices are shared by Agent and image + ZIP layers. Files stay in this browser until you start an AI action.</p>
             </div>
         </section>
 
@@ -21895,7 +21894,7 @@ Binary data (${formatSize(data.length)})
     <script src="st3gg-knowledge.js?v=20261106-navigation1"></script>
     <script src="st3gg-workflow.js?v=20261219-decode-input"></script>
     <script src="st3gg-workflow-ports.js?v=20261219-workspace-replacement"></script>
-    <script src="st3gg-workbench.js?v=20261218-carrier-archive"></script>
+    <script src="st3gg-workbench.js?v=20261219-knowledgebase-header"></script>
     <script src="st3gg-model-pricing.js?v=20261219-models1"></script>
     <script src="st3gg-workflow-ui.js?v=20261219-models1"></script>
     <script src="polyglot-core.js?v=20261219-local-sync"></script>
@@ -21910,14 +21909,14 @@ Binary data (${formatSize(data.length)})
     <script src="polyglot-canvas.js?v=20261104-annotations1"></script>
     <script src="polyglot-instructions.js?v=20261105-feedback1"></script>
     <script src="polyglot-help.js"></script>
-    <script src="st3gg-local-store.js?v=20261219-local-sync"></script>
+    <script src="st3gg-local-store.js?v=20261219-browser-storage"></script>
     <script src="polyglot-image-library.js?v=20261219-local-sync"></script>
     <script src="polyglot-workspace.js?v=20261219-local-sync"></script>
     <script src="polyglot.js?v=20261219-payload-rebuild"></script>
-    <script src="st3gg-processing-limits.js?v=20261219-1"></script>
+    <script src="st3gg-processing-limits.js?v=20261219-advanced-limits2"></script>
     <script src="st3gg-navigation.js?v=20261106-tabs2"></script>
-    <script src="st3gg-session.js?v=20261219-local-sync"></script>
-    <script src="st3gg-local-data.js?v=20261219-local-sync"></script>
+    <script src="st3gg-session.js?v=20261219-browser-storage"></script>
+    <script src="st3gg-local-data.js?v=20261219-configuration-copy"></script>
     <script>
         if (new URLSearchParams(location.search).get('preview') === 'polyglot') {
             document.addEventListener('DOMContentLoaded', () => activatePolyglot({ announce: false }));

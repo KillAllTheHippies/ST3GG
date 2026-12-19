@@ -120,7 +120,6 @@ The six visual analysis sections link to articles shared by in-place help and
 the searchable [analysis knowledgebase](knowledgebase.html).
 The same library is available directly through the application's **Knowledgebase**
 tab, including topic search and links to individual articles.
-The optional live histogram walkthrough is tracked in [TODO.md](TODO.md).
 
 Run `node tests/analysis-browser.cjs` using the same isolated browser setup above
 to check automatic loading, metadata counts, compressed text and profiles,
@@ -281,7 +280,8 @@ Imports discover readable nested PNG/JPEG + ZIP files. Archive-only edits retain
 unchanged carrier bytes and ordinary file contents; child changes rebuild outward.
 Opaque archive entries are preserved with partial validation. ZIP32 constraints,
 unsupported ZIP64/split archives and browser allocation failures are reported.
-**Configuration → Browser processing limits** controls ZIP input size and total
+**Configuration → Browser processing limits (Advanced - only edit if app freezes)**
+controls ZIP input size and total
 expanded data across nested layers, plus expanded PNG metadata per block and per
 scan in Analyze. The defaults are 1 GiB per ZIP input, 2 GiB of expanded ZIP
 data, 64 MiB per metadata block and 256 MiB across an inspection. Changes apply
@@ -315,8 +315,8 @@ and associated generation history. Imports create separate projects. Project
 exports omit structured credentials and payload passwords; attached files and
 free-form text are retained as authored. API keys remain managed separately.
 
-The panel shows recorded content sizes, approximate browser allowance, and an
-optional personal budget. Warnings appear at 80% and 95%; failed saves preserve
+The panel shows recorded content sizes and the estimated browser allowance.
+Storage warnings appear at 80% and 95% of that allowance. Failed saves preserve
 the previous saved project. Shared assets are counted once and retained until
 their final saved reference is deleted. **Protect saved data** requests browser
 protection against automatic eviction; clearing site data still removes saves.

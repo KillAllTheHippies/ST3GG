@@ -37,6 +37,7 @@
 .work-saved button { display:block; margin:8px 0; }
 .work-error { color:#ff9999; margin:10px 0; }
 .workflow-model-summary, .workflow-settings-note { color:#a9b7c3; font-size:12px; line-height:1.7; margin-top:10px; overflow-wrap:anywhere; }
+#configuration-panel > details.card > summary { color:var(--text); font-size:18px; cursor:pointer; }
 .workflow-result p { color:#b8c7d4; font-size:12px; margin:10px 0; }
 #configuration-panel > .card { max-width:850px; }
 #configuration-panel .input, #configuration-panel .select { width:100%; }

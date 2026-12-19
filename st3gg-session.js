@@ -2,15 +2,18 @@
 (() => {
     'use strict';
     const S = ST3GGLocalStore, T = ST3GGTransfers;
-    const defaults = { enabled: true, inputs: true, outputs: true, history: true, rememberPasswords: false, budgetMB: 0 };
+    const defaults = { enabled: true, inputs: true, outputs: true, history: true, rememberPasswords: false };
     let settings = { ...defaults }, active = null, ready = false, restoring = false, paused = false, temporary = false, timer, queue = Promise.resolve(), dirty = false, lastSignature = '', status = 'Starting local storage…';
     const initialFields = new Map(), initialState = structuredClone(state);
     const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('st3gg-local-data') : null;
     const notice = message => { status = message; document.dispatchEvent(new CustomEvent('st3gg-save-status', { detail: message })); };
     const notifyChange = detail => { channel?.postMessage(detail); document.dispatchEvent(new CustomEvent('st3gg-local-data-change')); };
     const serial = work => { const result = queue.then(work); queue = result.catch(() => {}); return result; };
-    const budget = () => settings.budgetMB * 1024 * 1024;
     const saving = () => ready && !restoring && !paused && !temporary && settings.enabled;
+    function retentionSettings(values, fallback = defaults) {
+        return Object.fromEntries(Object.keys(defaults).map(key =>
+            [key, typeof values?.[key] === 'boolean' ? values[key] : fallback[key]]));
+    }
     function fields() {
         return [...document.querySelectorAll('.panel input[id], .panel select[id], .panel textarea[id]')].filter(el =>
             !el.closest('#local-data-panel, #polyglot-panel') && !['file', 'button', 'submit', 'hidden'].includes(el.type) && !/api.?key|token|key-toggle/i.test(el.id) && (settings.rememberPasswords || !(el.type === 'password' || /password/i.test(el.id))));
@@ -41,7 +44,7 @@
                 if (!saving()) return;
                 if (signature === lastSignature) { notice('Saved on this device'); return; }
                 active ||= { id: crypto.randomUUID(), name: 'My workspace', revision: 0, created: Date.now() };
-                active = await S.save({ ...active, data: packed.data }, packed.assets, active.revision, budget());
+                active = await S.save({ ...active, data: packed.data }, packed.assets, active.revision);
                 lastSignature = signature; notice('Saved on this device'); notifyChange({ project: active.id });
             } catch (error) { dirty = true; notice('Couldn’t save: ' + error.message); throw error; }
         });
@@ -113,15 +116,13 @@
         if (!name?.trim()) throw new Error('Enter a project name.');
         return serial(async () => {
             const packed = await S.pack(capture(), settings), record = { id: crypto.randomUUID(), name: name.trim(), revision: 0, created: Date.now(), data: packed.data };
-            active = await S.save(record, packed.assets, 0, budget()); paused = false; lastSignature = JSON.stringify(packed.data); dirty = false;
+            active = await S.save(record, packed.assets, 0); paused = false; lastSignature = JSON.stringify(packed.data); dirty = false;
             notice(temporary || !settings.enabled ? 'Project saved; automatic saving is off' : 'Saved on this device'); notifyChange({ project: active.id }); return active;
         });
     }
     async function openProject(id) { await flush(); return serial(async () => { const record = await S.get('projects', id); if (!record) throw new Error('Project no longer exists.'); await restore(record); }); }
     async function configure(values) {
-        const next = { ...settings, ...values };
-        if (!Number.isFinite(next.budgetMB) || next.budgetMB < 0) throw new Error('Use a positive storage budget or 0 for no personal limit.');
-        clearTimeout(timer); settings = next;
+        clearTimeout(timer); settings = retentionSettings(values, settings);
         await serial(() => S.put('meta', { id: 'settings', value: settings }));
         if (saving()) changed(); else notice(temporary ? 'Temporary session — not saved' : 'Automatic saving is off');
         notifyChange({ settings: true });
@@ -165,7 +166,7 @@
         await flush();
         return serial(async () => {
             const id=crypto.randomUUID();for(const item of importedHistory)item.project=id;
-            const record = await S.save({ id, name: manifest.name + ' (imported)', created: Date.now(), data: packed.data }, packed.assets, 0, budget(), importedHistory);
+            const record = await S.save({ id, name: manifest.name + ' (imported)', created: Date.now(), data: packed.data }, packed.assets, 0, importedHistory);
             await restore(record); notifyChange({ project: record.id }); return record;
         });
     }
@@ -201,7 +202,7 @@
     document.addEventListener('DOMContentLoaded', async () => {
         for (const el of fields()) initialFields.set(el.id, ['checkbox', 'radio'].includes(el.type) ? el.checked : el.value);
         try {
-            settings = { ...defaults, ...(await S.get('meta', 'settings'))?.value };
+            settings = retentionSettings((await S.get('meta', 'settings'))?.value);
             const id = (await S.get('meta', 'active'))?.value, record = id && await S.get('projects', id);
             if (record && settings.enabled) await restore(record); else notice(settings.enabled ? 'Automatic local saving ready' : 'Automatic saving is off');
             ready = true; await PolyImageLibrary.migrate();

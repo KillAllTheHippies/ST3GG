@@ -31,14 +31,15 @@
         }
         return { projects, assets, library, history, sizes, uses, total: assets.reduce((n, asset) => n + asset.size, 0) + [...projects, ...library, ...history].reduce((n, item) => n + size(item), 0) };
     }
-    function limits(used, estimate, personalMB) {
-        const personal = personalMB * 1024 * 1024;
-        const ratio = Math.max(personal ? used / personal : 0, estimate?.quota ? estimate.usage / estimate.quota : 0);
-        return ratio >= .95 ? 'Local storage is nearly full. Manage saved data or increase your personal budget.' : ratio >= .8 ? 'Local storage is approaching its allowance. Review saved data before adding large files.' : '';
+    function limits(estimate) {
+        const ratio = estimate?.quota ? estimate.usage / estimate.quota : 0;
+        if (ratio >= .95) return 'Local storage is nearly full. Manage saved data to free space.';
+        if (ratio >= .8) return 'Local storage is approaching its allowance. Review saved data before adding large files.';
+        return '';
     }
     async function usage() {
         const [data, estimate, protectedStorage] = await Promise.all([inventory(), navigator.storage?.estimate?.().catch(() => null), navigator.storage?.persisted?.().catch(() => false)]);
-        warning.textContent = limits(data.total, estimate, session.settings.budgetMB); warning.hidden = !warning.textContent;
+        warning.textContent = limits(estimate); warning.hidden = !warning.textContent;
         summary.textContent = `${bytes(data.total)} of recorded content · ${estimate?.quota ? bytes(Math.max(0, estimate.quota - (estimate.usage || 0))) + ' estimated browser allowance remaining' : 'Browser allowance unavailable'} · ${protectedStorage ? 'Protected against automatic eviction' : 'Standard browser retention'}`;
         return data;
     }
@@ -124,7 +125,7 @@
     document.addEventListener('DOMContentLoaded', () => {
         const container = document.getElementById('configuration-panel');
         panel = el('details', undefined, 'card'); panel.id = 'local-data-panel'; panel.append(el('summary', 'Local data'));
-        panel.append(el('p', 'Projects and working data stay in this browser on this device. Nothing in this panel is uploaded. Clearing site data removes these saves.'));
+        panel.append(el('p', 'Projects and working data stay in this browser on this device. Clearing site data removes these saves.'));
         const note = el('p'); note.id = 'local-data-message'; note.setAttribute('role', 'status'); panel.append(note);
         summary = el('p', 'Loading storage information…'); summary.id = 'local-data-usage'; panel.append(summary);
         const controls = el('div', undefined, 'local-controls'); panel.append(controls);
@@ -134,9 +135,6 @@
         ];
         for (const [key, label] of options) { checkbox(controls, label, session.settings[key], value => session.configure({ [key]: value }));controls.lastElementChild.querySelector('input').dataset.setting=key; }
         checkbox(controls, 'Temporary session — pause autosave until reload', false, value => session.temporary(value));
-        const budgetLabel = el('label', 'Personal storage budget (MB; 0 uses browser allowance)');
-        const budget = el('input'); budget.id = 'local-data-budget'; budget.type = 'number'; budget.min = '0'; budget.step = '1'; budget.className = 'input'; budget.value = session.settings.budgetMB; budgetLabel.append(budget); controls.append(budgetLabel);
-        action(controls, 'Apply budget', () => session.configure({ budgetMB: Number(budget.value) }));
         const actions = el('div', undefined, 'local-actions'); panel.append(actions);
         action(actions, 'Save as new project', async () => { const name = prompt('Project name', session.active?.name || 'My project'); if (name !== null) await session.saveAs(name); });
         const input = el('input'); input.type = 'file'; input.accept = '.zip,.st3gg'; input.hidden = true; input.id = 'local-project-import';
@@ -146,7 +144,7 @@
         action(actions, 'Refresh usage', refresh);
         action(actions, 'Clear all saved application data', async () => { if (confirm('Delete all saved projects, files, history, preferences and connection credentials for ST3GG in this browser? Automatic saving will turn off. Open work stays in memory.')) { await session.clearAll(); await refresh(); } }, true);
         body = el('div'); body.id = 'local-data-inventory'; panel.append(body);
-        panel.append(el('p', 'Saving choices affect future saves; use Delete to remove existing records. API keys are managed separately in Configuration and are never included in project exports. Browser allowance is an estimate, not guaranteed free disk space.'));
+        panel.append(el('p', 'Saving choices affect future saves; use Delete to remove existing records. Browser allowance is an estimate, not guaranteed free disk space.'));
         container.prepend(panel); panel.addEventListener('toggle', () => { if (panel.open) void refresh(); });
         statusButton = action(document.getElementById('workflow-bar') || container, session.status, open); statusButton.id = 'local-save-status'; statusButton.setAttribute('aria-label', 'Local save status. Open Local data');
         warning = el('p', undefined, 'local-storage-warning'); warning.id = 'local-storage-warning'; warning.hidden = true; warning.setAttribute('role', 'status'); statusButton.after(warning);
@@ -154,7 +152,7 @@
         document.addEventListener('st3gg-library-save-error', event => { warning.hidden = false; warning.textContent = event.detail; });
         document.addEventListener('st3gg-local-data-change', () => { void refresh(); });
         document.addEventListener('st3gg-session-ready', () => {
-            options.forEach(([key], i) => { controls.querySelectorAll('input[type=checkbox]')[i].checked = session.settings[key]; }); budget.value = session.settings.budgetMB; void refresh();
+            options.forEach(([key], i) => { controls.querySelectorAll('input[type=checkbox]')[i].checked = session.settings[key]; }); void refresh();
         });
     });
     window.ST3GGLocalData = { open, refresh, inventory, limits };

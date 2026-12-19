@@ -32,8 +32,8 @@
             if (className) element.className = className;
             return element;
         };
-        const card = make('section', '', 'card');
-        card.append(make('h2', 'Browser processing limits'), make('p', 'Changes apply to the next ZIP import or Analyze scan.', 'workflow-settings-note'));
+        const card = make('details', '', 'card');
+        card.append(make('summary', 'Browser processing limits (Advanced - only edit if app freezes)'), make('p', 'Changes apply to the next ZIP import or Analyze scan.', 'workflow-settings-note'));
         const status = make('p', '', 'workflow-settings-note');
         status.setAttribute('role', 'status');
         const persist = () => {

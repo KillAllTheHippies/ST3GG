@@ -127,7 +127,7 @@
         const store = tx.objectStore('assets');
         await new Promise((resolve, reject) => { const req = store.openKeyCursor(); req.onerror = () => reject(req.error); req.onsuccess = () => { const cursor = req.result; if (!cursor) return resolve(); if (!used.has(cursor.key)) store.delete(cursor.key); cursor.continue(); }; });
     }
-    async function save(record, assets, expectedRevision, budget = 0, history = []) {
+    async function save(record, assets, expectedRevision, history = []) {
         return transaction(stores, 'readwrite', async tx => {
             const projects = tx.objectStore('projects'), old = await request(projects.get(record.id));
             if ((old?.revision || 0) !== expectedRevision) throw new Error('This project changed in another tab. Open its saved copy or save your work as a new project.');
@@ -135,12 +135,6 @@
             const saved = { ...record, revision: expectedRevision + 1, updated: Date.now() }; projects.put(saved);
             for(const item of history)tx.objectStore('history').put(item);
             await collect(tx);
-            if (budget) {
-                const sizes = await request(tx.objectStore('assets').getAll());
-                let total = sizes.reduce((n, a) => n + a.size, 0);
-                for(const category of ['projects','library','history'])for(const item of await request(tx.objectStore(category).getAll()))total+=new Blob([JSON.stringify(item)]).size;
-                if (total > budget) throw new Error('Your local storage budget would be exceeded. Increase it or remove saved data.');
-            }
             tx.objectStore('meta').put({ id: 'active', value: record.id }); return saved;
         });
     }
@@ -150,12 +144,6 @@
             if (settings?.enabled === false && name !== 'library') return;
             for (const asset of assets) tx.objectStore('assets').put(asset);
             tx.objectStore(name).put(record);
-            if (settings?.budgetMB) {
-                let total = 0;
-                for (const asset of await request(tx.objectStore('assets').getAll())) total += asset.size;
-                for (const category of ['projects', 'library', 'history']) for (const item of await request(tx.objectStore(category).getAll())) total += new Blob([JSON.stringify(item)]).size;
-                if (total > settings.budgetMB * 1024 * 1024) throw new Error('Your local storage budget would be exceeded.');
-            }
         });
     }
     async function remove(name, id) {

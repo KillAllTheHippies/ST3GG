@@ -8,7 +8,6 @@
 #local-data-panel .local-controls { display: grid; gap: 12px; margin: 16px 0; }
 #local-data-panel .local-option { display: flex; gap: 10px; align-items: baseline; }
 #local-data-panel .local-controls > label { max-width: 640px; }
-#local-data-budget { display: block; max-width: 220px; margin-top: 8px; }
 #local-data-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; font-size: 12px; }
 #local-data-panel img.local-file-preview { display: block; max-width: 100%; max-height: 280px; object-fit: contain; margin-top: 12px; }
 #local-data-panel .local-danger { color: var(--error, #ff6666); }
