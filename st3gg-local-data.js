@@ -2,19 +2,42 @@
 (() => {
     'use strict';
     const S = ST3GGLocalStore, session = ST3GGSession;
-    let panel, statusButton, warning, body, summary, revision = 0, refreshing = false, rerender = false;
+    let panel, dialog, trigger, warning, body, summary, inventoryStatus, refreshing = false, rerender = false;
     const el = (tag, text, cls) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; };
     const bytes = value => value == null ? 'Unavailable' : formatSize(value);
     const size = record => new Blob([JSON.stringify(record.data || record)]).size;
     const time = stamp => new Date(stamp).toLocaleString();
     function action(host, label, work, destructive = false) {
         const button = el('button', label, 'btn btn-secondary btn-sm'); button.type = 'button'; if (destructive) button.classList.add('local-danger');
-        button.onclick = async () => { button.disabled = true; try { await work(); } catch (error) { message(error.message); } finally { button.disabled = false; } }; host.append(button); return button;
+        button.onclick = async () => { button.disabled = true; try { await work(); } catch (error) { message(error.message, host.closest('dialog')); } finally { button.disabled = false; } }; host.append(button); return button;
     }
-    function message(text) { const note = document.getElementById('local-data-message'); note.textContent = text; note.scrollIntoView({ block: 'nearest' }); }
+    function message(text, inDialog = false) {
+        const note = document.getElementById(inDialog ? 'project-data-message' : 'local-data-message');
+        note.textContent = text;
+        if (!inDialog) note.scrollIntoView({ block: 'nearest' });
+    }
+    function positionDialog() {
+        if (!dialog.open) return;
+        const rect = trigger.getBoundingClientRect();
+        const entryBottom = trigger.parentElement.getBoundingClientRect().bottom;
+        const viewport = document.documentElement;
+        const zoom = Number(getComputedStyle(document.body).zoom) || 1;
+        const gutter = 12 * zoom, gap = 8 * zoom;
+        const below = Math.max(gutter, Math.min(entryBottom + gap, viewport.clientHeight - gutter));
+        const above = Math.max(gutter, Math.min(rect.top - gap, viewport.clientHeight - gutter));
+        const openAbove = viewport.clientHeight - below < 240 * zoom && above > viewport.clientHeight - below;
+        const right = Math.min(viewport.clientWidth - rect.right, viewport.clientWidth - dialog.getBoundingClientRect().width - gutter);
+        dialog.style.right = `${Math.max(gutter, right) / zoom}px`;
+        dialog.style.top = openAbove ? 'auto' : `${below / zoom}px`;
+        dialog.style.bottom = openAbove ? `${(viewport.clientHeight - above) / zoom}px` : 'auto';
+        dialog.style.maxHeight = `${(openAbove ? above - gutter : viewport.clientHeight - below - gutter) / zoom}px`;
+    }
     function open() {
-        document.getElementById('configuration-tab-btn').dispatchEvent(new CustomEvent('click', { detail: { loadModels: false } }));
-        panel.open = true; panel.scrollIntoView({ block: 'start' }); void refresh();
+        if (dialog.open) return;
+        dialog.showModal();
+        positionDialog();
+        trigger.setAttribute('aria-expanded', 'true');
+        void refresh();
     }
     function group(title, host = body) {
         const details = el('details'), heading = el('summary', title); details.append(heading); host.append(details); return details;
@@ -63,14 +86,16 @@
     async function refresh() {
         if (!body) return;
         if (refreshing) { rerender = true; return; }
-        refreshing = true; const version = ++revision;
+        refreshing = true;
         try {
-            const data = await usage(); if (!panel.open || version !== revision) return;
+            const data = await usage();
             const settings=session.settings;
             for(const input of panel.querySelectorAll('[data-setting]'))input.checked=!!settings[input.dataset.setting];
+            if (!dialog.open) return;
             const expanded = new Set([...body.querySelectorAll('details[open]')].map(n => n.querySelector('summary').textContent));
+            const showProjects = !body.firstElementChild || body.firstElementChild.open;
             body.replaceChildren();
-            const projects = group(`Projects (${data.projects.length})`); projects.open = true;
+            const projects = group(`Projects (${data.projects.length})`); projects.open = showProjects;
             if (!data.projects.length) projects.append(el('p', 'Your first edit will create an automatically saved workspace.'));
             for (const record of data.projects.sort((a, b) => b.updated - a.updated)) {
                 const ids = S.references(record.data), assetSize = [...ids].reduce((n, id) => n + (data.sizes.get(id) || 0), 0);
@@ -78,7 +103,7 @@
                 const row = group(record.name + (record.id === session.active?.id ? ' · current' : '') + ' · ' + bytes(assetSize + size(record)), projects);
                 row.append(el('p', `Saved ${time(record.updated)} · deleting frees approximately ${bytes(freed)}. Shared assets remain.`));
                 const actions = el('div', undefined, 'local-actions'); row.append(actions);
-                action(actions, 'Open project', () => session.openProject(record.id));
+                action(actions, 'Open project', async () => { await session.openProject(record.id); dialog.close(); });
                 action(actions, 'Export project', () => session.exportProject(record.id));
                 action(actions, 'Delete project', async () => { if (confirm(`Delete “${record.name}” from this browser? Approximately ${bytes(freed)} will be freed. Current open work stays in memory; its automatic saving will pause.`)) { await session.remove('projects', record.id); await refresh(); } }, true);
                 assetDetails(row, ids, data);
@@ -111,7 +136,7 @@
                 }
             }
             const preferences=group('Preferences and connection');
-            preferences.append(el('p','Saving choices are shown above. Connection credentials never appear in project exports.'));
+            preferences.append(el('p','Manage saving choices under Configuration → Local data. Connection credentials never appear in project exports.'));
             for(const [label,storage]of [['Persistent preferences',localStorage],['Session preferences',sessionStorage]]) {
                 for(const key of Object.keys(storage).filter(key=>/^(st3gg_|openrouter_)/.test(key))) {
                     const row=group(label+' · '+key,preferences);row.append(el('p',S.secret(key)?'Credential stored (hidden)':storage.getItem(key)));
@@ -119,7 +144,11 @@
                 }
             }
             for (const item of body.querySelectorAll('details')) if (expanded.has(item.querySelector('summary').textContent)) item.open = true;
-        } catch (error) { summary.textContent = 'Local data could not be read: ' + error.message; }
+            inventoryStatus.textContent = '';
+        } catch (error) {
+            summary.textContent = 'Local data could not be read: ' + error.message;
+            inventoryStatus.textContent = summary.textContent;
+        }
         finally { refreshing = false; if (rerender) { rerender = false; void refresh(); } }
     }
     document.addEventListener('DOMContentLoaded', () => {
@@ -143,12 +172,49 @@
         action(actions, 'Protect saved data', async () => { const granted = await navigator.storage?.persist?.(); message(granted ? 'Browser protection enabled. You can still delete data yourself.' : 'The browser did not grant persistent storage. Automatic local saving remains available.'); await refresh(); });
         action(actions, 'Refresh usage', refresh);
         action(actions, 'Clear all saved application data', async () => { if (confirm('Delete all saved projects, files, history, preferences and connection credentials for ST3GG in this browser? Automatic saving will turn off. Open work stays in memory.')) { await session.clearAll(); await refresh(); } }, true);
-        body = el('div'); body.id = 'local-data-inventory'; panel.append(body);
-        panel.append(el('p', 'Saving choices affect future saves; use Delete to remove existing records. Browser allowance is an estimate, not guaranteed free disk space.'));
+        panel.append(el('p', 'Saving choices affect future saves. To remove existing records, open Project Data. Browser allowance is an estimate, not guaranteed free disk space.'));
         container.prepend(panel); panel.addEventListener('toggle', () => { if (panel.open) void refresh(); });
-        statusButton = action(document.getElementById('workflow-bar') || container, session.status, open); statusButton.id = 'local-save-status'; statusButton.setAttribute('aria-label', 'Local save status. Open Local data');
-        warning = el('p', undefined, 'local-storage-warning'); warning.id = 'local-storage-warning'; warning.hidden = true; warning.setAttribute('role', 'status'); statusButton.after(warning);
-        document.addEventListener('st3gg-save-status', event => { statusButton.textContent = event.detail; });
+
+        const toolbar = document.getElementById('workflow-bar') || container;
+        trigger = el('button', 'Project Data', 'btn btn-secondary btn-sm');
+        trigger.type = 'button'; trigger.id = 'local-save-status';
+        trigger.setAttribute('aria-haspopup', 'dialog');
+        trigger.setAttribute('aria-controls', 'local-data-dialog');
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.addEventListener('click', open);
+        const saveStatus = el('p', session.status, 'local-save-state');
+        saveStatus.setAttribute('role', 'status');
+        const entry = el('div', undefined, 'project-data-entry'); entry.append(trigger, saveStatus); toolbar.append(entry);
+        warning = el('p', undefined, 'local-storage-warning'); warning.id = 'local-storage-warning'; warning.hidden = true; warning.setAttribute('role', 'status'); toolbar.append(warning);
+        document.addEventListener('st3gg-save-status', event => { saveStatus.textContent = event.detail; });
+
+        dialog = el('dialog'); dialog.id = 'local-data-dialog';
+        dialog.setAttribute('aria-labelledby', 'project-data-title');
+        const header = el('div', undefined, 'project-data-header');
+        const title = el('h2', 'Project Data'); title.id = 'project-data-title';
+        const close = el('button', 'Close', 'btn btn-secondary btn-sm');
+        close.type = 'button'; close.autofocus = true;
+        close.addEventListener('click', () => dialog.close());
+        header.append(title, close);
+        const feedback = el('div', undefined, 'project-data-feedback');
+        const actionStatus = el('p'); actionStatus.id = 'project-data-message'; actionStatus.setAttribute('role', 'status');
+        inventoryStatus = el('p'); inventoryStatus.setAttribute('role', 'status');
+        feedback.append(actionStatus, inventoryStatus);
+        body = el('div'); body.id = 'local-data-inventory';
+        dialog.append(header, feedback, body); document.body.append(dialog);
+        dialog.addEventListener('close', () => {
+            trigger.setAttribute('aria-expanded', 'false');
+            trigger.focus({ preventScroll: true });
+        });
+        const onBackdrop = event => {
+            const rect = dialog.getBoundingClientRect();
+            return event.target === dialog && (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom);
+        };
+        let backdropPress = false;
+        dialog.addEventListener('pointerdown', event => { backdropPress = onBackdrop(event); });
+        dialog.addEventListener('click', event => { if (backdropPress && onBackdrop(event)) dialog.close(); });
+        window.addEventListener('resize', positionDialog);
+
         document.addEventListener('st3gg-library-save-error', event => { warning.hidden = false; warning.textContent = event.detail; });
         document.addEventListener('st3gg-local-data-change', () => { void refresh(); });
         document.addEventListener('st3gg-session-ready', () => {

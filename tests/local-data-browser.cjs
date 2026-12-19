@@ -105,22 +105,44 @@ const http = require('node:http');
         await check('(await ST3GGLocalStore.list("history")).some(item=>item.name==="fixture")', 'Generation history persists locally');
         await evaluate(`await ST3GGSession.exportProject(ST3GGSession.active.id);await ST3GGSession.importProject(await window.fixtureDownload);`);
         await check('(await ST3GGLocalStore.list("history")).filter(item=>item.project===ST3GGSession.active.id).length===1', 'Project exports include associated generation history');
-        await evaluate(`ST3GGImageAgent.configure({apiKey:'sk-or-storage-test'});ST3GGLocalData.open();await ST3GGLocalData.refresh();`);
+        await evaluate(`ST3GGImageAgent.configure({apiKey:'sk-or-storage-test'});document.getElementById('configuration-tab-btn').dispatchEvent(new CustomEvent('click',{detail:{loadModels:false}}));document.getElementById('local-data-panel').open=true;ST3GGLocalData.open();await ST3GGLocalData.refresh();`);
         await evaluate('window.historyCount=(await ST3GGLocalStore.list("history")).length;');
         await wait('document.getElementById("local-data-inventory").textContent.includes("Generation history ("+historyCount+")")');
         await check('document.getElementById("local-data-inventory").textContent.includes("Generation history ("+historyCount+")")', 'Local data shows projects, files and generation records');
         await check('document.getElementById("local-data-inventory").textContent.includes("Credential stored (hidden)") && !document.getElementById("local-data-inventory").textContent.includes("sk-or-storage-test")', 'Local data hides the fork’s remembered OpenRouter credential');
+        await check(`const dialog=document.getElementById('local-data-dialog'), trigger=document.getElementById('local-save-status');
+            return dialog.matches(':modal') && dialog.contains(document.getElementById('local-data-inventory')) &&
+                document.querySelectorAll('#local-data-inventory > details').length===4 &&
+                !document.querySelector('#local-data-panel #local-data-inventory') && trigger.textContent==='Project Data' &&
+                trigger.getAttribute('aria-expanded')==='true' && document.activeElement.textContent==='Close';`, 'Project Data opens a labeled modal with all four inventory sections and focuses Close');
+        await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        await wait('document.getElementById("local-save-status").getAttribute("aria-expanded")==="false"');
+        await check('!document.getElementById("local-data-dialog").open && document.activeElement.id==="local-save-status"', 'Escape closes Project Data and returns focus to the trigger');
+        for (const width of [1440,390]) {
+            await call('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+            await evaluate(`const trigger=document.getElementById('local-save-status');trigger.scrollIntoView({block:'center'});trigger.click();`);
+            await check(`const dialog=document.getElementById('local-data-dialog'), trigger=document.getElementById('local-save-status');
+                const panel=dialog.getBoundingClientRect(), button=trigger.getBoundingClientRect();
+                const fits=panel.width>0 && panel.top>=button.bottom && panel.height>100 && panel.left>=0 && panel.right<=document.documentElement.clientWidth && panel.bottom<=innerHeight &&
+                    (${width}<600 || Math.abs(panel.right-button.right)<2);
+                if (!fits) throw Error(JSON.stringify({panel,button,clientWidth:document.documentElement.clientWidth,innerWidth,innerHeight}));
+                return fits;`, `Project Data fits below its trigger at ${width}px`);
+            if (process.env.LOCAL_DATA_SCREENSHOTS) {
+                await fs.mkdir(process.env.LOCAL_DATA_SCREENSHOTS, { recursive: true });
+                const shot=await call('Page.captureScreenshot',{format:'png'});
+                await fs.writeFile(path.join(process.env.LOCAL_DATA_SCREENSHOTS, `local-data-${width}.png`), Buffer.from(shot.data,'base64'));
+            }
+            await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: 4, y: 4, button: 'left', clickCount: 1 });
+            await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 4, y: 4, button: 'left', clickCount: 1 });
+            await wait('document.getElementById("local-save-status").getAttribute("aria-expanded")==="false"');
+        }
+        await call('Emulation.clearDeviceMetricsOverride');
         await evaluate(`const bc=new BroadcastChannel('st3gg-local-data');bc.postMessage({project:ST3GGSession.active.id});setTimeout(()=>bc.close(),100);`);
         await wait('!ST3GGSession.canSave');
         await check('ST3GGSession.status.includes("another tab")', 'Cross-tab changes pause stale autosaving');
         await reload();
         await check('ST3GGSession.canSave', 'Reload reconciles another tab’s saved changes');
-        if (process.env.LOCAL_DATA_SCREENSHOTS) {
-            await evaluate('ST3GGLocalData.open();');
-            await wait('document.getElementById("local-data-inventory").textContent.includes("Projects")');
-            await fs.mkdir(process.env.LOCAL_DATA_SCREENSHOTS,{recursive:true});
-            for(const width of [1440,390]){await call('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false});await evaluate('document.getElementById("local-data-panel").scrollIntoView()');const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(process.env.LOCAL_DATA_SCREENSHOTS,`local-data-${width}.png`),Buffer.from(shot.data,'base64'));}
-        }
         await evaluate(`window.deletedId=ST3GGSession.active.id;await ST3GGSession.remove('projects',deletedId);document.getElementById('encode-text').value='Do not resurrect deleted project';ST3GGSession.changed();await ST3GGSession.flush();`);
         await check('!(await ST3GGLocalStore.get("projects",deletedId))', 'Deleting current project stops autosave from resurrecting it');
         await evaluate(`await ST3GGSession.clearAll();document.getElementById('encode-text').value='After clear';ST3GGSession.changed();await ST3GGSession.flush();`);
