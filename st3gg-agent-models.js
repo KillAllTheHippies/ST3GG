@@ -1,4 +1,4 @@
-/* Shared searchable model picker for Configuration. */
+/* Searchable model pickers shared by Configuration and Agent. */
 (() => {
     'use strict';
     const panel = document.getElementById('configuration-panel');
@@ -64,20 +64,25 @@
         const isAnalysis = kind === 'analysis';
         const label = input.parentElement.querySelector('label');
         label.htmlFor = input.id;
+        const heading = node('div', null, 'agent-model-heading');
         const wrap = node('div', null, 'agent-model-picker');
         const row = node('div', null, 'agent-model-input-row');
         const refresh = node('button', '↻', 'agent-model-refresh');
-        const details = node('div', null, 'agent-model-details');
-        const status = node('div', null, 'agent-model-count');
+        const status = node('span', null, 'agent-model-count');
         const price = node('div', null, 'agent-model-selected-price');
+        const summaries = [...document.querySelectorAll(`[data-model-summary-for="${input.id}"]`)].map(summary => ({
+            name: summary.querySelector('[data-model-name]'),
+            price: summary.querySelector('[data-model-price]')
+        }));
         const popup = node('div', null, 'agent-model-popup');
         const matchStatus = node('div', null, 'agent-model-status');
         const list = node('div', null, 'agent-model-options');
 
+        label.replaceWith(heading);
+        heading.append(label, status);
         input.replaceWith(wrap);
-        wrap.append(row, details, popup);
+        wrap.append(row, price, popup);
         row.append(input, refresh);
-        details.append(status, price);
         popup.append(matchStatus, list);
 
         refresh.id = input.id + '-refresh';
@@ -108,9 +113,14 @@
             status.textContent = loading ? 'Fetching available models…'
                 : problem ? (lastFetch ? countText + ' · ' : '') + problem
                 : lastFetch ? countText : '';
-            const id = input.value.trim();
+            const id = isAnalysis ? agentAnalysisModel() : input.value.trim();
             price.hidden = !id || (!lastFetch && !problem);
             price.textContent = id ? ST3GGModelPricing.describe(catalog.get(id), kind) : '';
+            for (const { name, price: summaryPrice } of summaries) {
+                name.textContent = id || 'Choose in Configuration';
+                summaryPrice.hidden = price.hidden;
+                summaryPrice.textContent = price.hidden ? '' : ` · ${price.textContent}`;
+            }
         }
 
         function close() {
@@ -291,25 +301,48 @@
         return { load, close, draw, updateDetails };
     }
 
+    const imageInput = document.getElementById('aiagent-image-model');
     const analysis = mountPicker(analysisInput, 'analysis', selectedKey, 'aiagent-model-options');
-    const pickers = [
-        analysis,
-        mountPicker(document.getElementById('aiagent-image-model'), 'image', 'st3gg_image_model'),
-        mountPicker(document.getElementById('planning-model'), 'planning', 'st3gg_planning_model')
-    ];
-    function updateConfiguration() {
-        for (const picker of pickers) {
-            picker.updateDetails();
-            if (!panel.classList.contains('active')) picker.close();
+    const image = mountPicker(imageInput, 'image', 'st3gg_image_model');
+    const planning = mountPicker(document.getElementById('planning-model'), 'planning', 'st3gg_planning_model');
+    const agentPanel = document.getElementById('aiagent-panel');
+    const agentBar = document.getElementById('agent-model-bar-controls');
+    const shared = [[analysisInput, analysis], [imageInput, image]].map(([input, picker]) => {
+        const group = input.closest('.form-group');
+        const home = document.createComment('Configuration model picker');
+        group.before(home);
+        return { group, home, picker };
+    });
+    const pickers = [analysis, image, planning];
+    let inAgent = false;
+    function updatePlacement() {
+        const agentActive = agentPanel.classList.contains('active');
+        const configurationActive = panel.classList.contains('active');
+        if (inAgent !== agentActive) {
+            inAgent = agentActive;
+            for (const { group, home, picker } of shared) {
+                picker.close();
+                if (inAgent) agentBar.append(group);
+                else home.after(group);
+            }
         }
+        for (const picker of pickers) picker.updateDetails();
+        if (!configurationActive) planning.close();
+        if (!configurationActive && !agentActive) for (const { picker } of shared) picker.close();
     }
     document.getElementById('configuration-tab-btn').addEventListener('click', event => {
         if (event.detail?.loadModels === false) return;
         for (const picker of pickers) void picker.load();
     });
-    new MutationObserver(updateConfiguration).observe(panel, { attributes: true, attributeFilter: ['class'] });
-    document.addEventListener('st3gg-feature-change', updateConfiguration);
-    updateConfiguration();
+    document.getElementById('aiagent-tab-btn').addEventListener('click', event => {
+        if (!event.isTrusted && event.detail?.loadModels !== true) return;
+        void analysis.load();
+        void image.load();
+    });
+    const tabObserver = new MutationObserver(updatePlacement);
+    for (const tab of [panel, agentPanel]) tabObserver.observe(tab, { attributes: true, attributeFilter: ['class'] });
+    document.addEventListener('st3gg-feature-change', updatePlacement);
+    updatePlacement();
 
     window.ST3GGAgentModels = {
         recordUse(id) {

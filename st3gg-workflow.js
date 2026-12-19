@@ -42,7 +42,10 @@
         if (!note) {
             note = document.createElement('p'); note.id = `transfer-origin-${panel}`;
             note.className = 'transfer-origin'; note.setAttribute('role', 'status');
-            $(`${panel}-panel`).prepend(note);
+            const destination = $(`${panel}-panel`);
+            const statusBar = destination.querySelector('[data-transfer-origin]');
+            if (statusBar) statusBar.append(note);
+            else destination.prepend(note);
         }
         note.textContent = `${value.name} from ${value.source} · ${role} ready`;
     }

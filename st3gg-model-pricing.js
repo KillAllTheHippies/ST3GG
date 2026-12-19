@@ -13,9 +13,9 @@
         const pricing = model?.pricing;
         if (kind === 'image') {
             const imageOutput = rate(pricing?.image_output ?? pricing?.image_token);
-            return `Text input ${rate(pricing?.prompt)} · Image output ${imageOutput} / 1M tokens (USD, catalog rates)`;
+            return `Text In ${rate(pricing?.prompt)} · Image Out ${imageOutput}`;
         }
-        return `Input ${rate(pricing?.prompt)} · Output ${rate(pricing?.completion)} / 1M tokens (USD)`;
+        return `In ${rate(pricing?.prompt)} · Out ${rate(pricing?.completion)}`;
     }
     window.ST3GGModelPricing = Object.freeze({ describe });
 })();

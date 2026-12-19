@@ -8,9 +8,9 @@
     <link rel="stylesheet" href="st3gg-navigation.css?v=20261106-tabs2">
     <link rel="stylesheet" href="st3gg-analysis.css?v=20261104-terms1">
     <link rel="stylesheet" href="st3gg-knowledge.css?v=20261106-navigation1">
-    <link rel="stylesheet" href="st3gg-workflow.css?v=20261219-advanced-limits">
+    <link rel="stylesheet" href="st3gg-workflow.css?v=20261219-agent-model-captions">
     <link rel="stylesheet" href="st3gg-local-data.css?v=20261219-browser-storage">
-    <link rel="stylesheet" href="st3gg-agent-models.css?v=20261219-models1">
+    <link rel="stylesheet" href="st3gg-agent-models.css?v=20261219-picker-labels">
     <link rel="stylesheet" href="polyglot-workspace.css?v=20261218-comment-accent">
     <style>
         :root {
@@ -3060,6 +3060,9 @@
 
         <!-- AI Agent Panel -->
         <section class="panel" id="aiagent-panel">
+            <section class="agent-model-bar" data-transfer-origin aria-label="Agent models and transfer status">
+                <div id="agent-model-bar-controls"></div>
+            </section>
             <div class="grid">
                 <div class="card">
                     <h2 class="card-title" style="color: #8b9dc3;">🤖 AI Steg Analysis Agent</h2>
@@ -3105,12 +3108,10 @@
                         </div>
                         <div style="display: flex; gap: 6px; align-items: center; margin-top: 8px;">
                             <input type="text" id="aiagent-image-prompt" class="input" placeholder="Or describe one to generate (e.g., 'sunset', 'abstract art')" style="flex: 1; font-size: 11px; border-color: #8b5cf6;">
-                            <button class="btn btn-sm" onclick="generateCarrierImage()" id="aiagent-generate-btn" style="background: #8b5cf6; color: #fff; white-space: nowrap; padding: 6px 12px;">🎨 Generate</button>
+                            <button class="btn btn-sm" onclick="generateCarrierImage()" id="aiagent-generate-btn" aria-describedby="aiagent-carrier-model" style="background: #8b5cf6; color: #fff; white-space: nowrap; padding: 6px 12px;">🎨 Generate</button>
                         </div>
+                        <p id="aiagent-carrier-model" class="agent-model-caption" data-model-summary-for="aiagent-image-model">Model: <span data-model-name></span><span data-model-price hidden></span></p>
                         <div id="aiagent-generate-status" style="display: none; margin-top: 6px; font-size: 11px; color: #8b5cf6;"></div>
-                        <button type="button" class="btn btn-secondary" onclick="document.querySelector('.tabs [data-tab=configuration]').click()">Model settings</button>
-                        <p class="workflow-model-summary"></p>
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="ST3GGImageAgent.cancel()">Cancel image generation</button>
                         <img id="aiagent-conceal-preview" class="image-preview hidden">
                         <div id="aiagent-conceal-info" class="image-info"></div>
                     </div>
@@ -3123,8 +3124,8 @@
                     <!-- Conceal-only: encoding method selector -->
                     <div id="aiagent-encode-options" style="display: none;">
                         <div class="form-group">
-                            <label style="color: #8b5cf6;">Encoding Method</label>
-                            <select id="aiagent-encode-method" class="select" style="border-color: #8b5cf6;">
+                            <label for="aiagent-encode-method" style="color: #8b5cf6;">Encoding Method</label>
+                            <select id="aiagent-encode-method" class="select" aria-describedby="aiagent-encoding-model" style="border-color: #8b5cf6;">
                                 <option value="auto">Auto (let AI choose best method)</option>
                                 <option value="lsb">LSB — Classic, high capacity</option>
                                 <option value="dct">DCT — Compression resistant (PNG→JPEG)</option>
@@ -3132,6 +3133,7 @@
                                 <option value="chroma">Chroma — Hides in color channels</option>
                                 <option value="text">Text Steg — Zero-width Unicode</option>
                             </select>
+                            <p id="aiagent-encoding-model" class="agent-model-caption" data-model-summary-for="aiagent-custom-model">Model: <span data-model-name></span><span data-model-price hidden></span></p>
                         </div>
                     </div>
 
@@ -3139,15 +3141,16 @@
                     <div id="aiagent-reveal-options">
                         <div class="form-group">
                             <label class="toggle">
-                                <input type="checkbox" id="aiagent-vision">
+                                <input type="checkbox" id="aiagent-vision" aria-describedby="aiagent-vision-model">
                                 <span class="toggle-switch"></span>
                                 <span class="toggle-label">Use Vision (send image to AI for visual analysis)</span>
                             </label>
+                            <p id="aiagent-vision-model" class="agent-model-caption" data-model-summary-for="aiagent-custom-model">Model: <span data-model-name></span><span data-model-price hidden></span></p>
                         </div>
 
                         <div class="form-group">
-                            <label>Max Iterations</label>
-                            <input type="range" id="aiagent-iterations" min="3" max="20" value="10" class="slider">
+                            <label for="aiagent-iterations">Max Iterations</label>
+                            <input type="range" id="aiagent-iterations" min="1" max="20" value="10" class="slider">
                             <span id="aiagent-iterations-value" class="text-muted" style="margin-left: 8px;">10</span>
                         </div>
 
@@ -19245,6 +19248,11 @@
         }
 
 
+        function agentAnalysisModel() {
+            const model = document.getElementById('aiagent-model').value;
+            return model === 'custom' ? document.getElementById('aiagent-custom-model').value.trim() : model;
+        }
+
         function toggleCustomModel() {
             const select = document.getElementById('aiagent-model');
             const input = document.getElementById('aiagent-custom-model');
@@ -19436,11 +19444,8 @@
 
         async function startAIAgent() {
             const apiKey = ST3GGImageAgent.settings().apiKey, credential = ST3GGImageAgent.credentialRevision();
-            let model = document.getElementById('aiagent-model').value;
-            if (model === 'custom') {
-                model = document.getElementById('aiagent-custom-model').value.trim();
-                if (!model) { notify('Enter a custom model ID', 'error'); return; }
-            }
+            const model = agentAnalysisModel();
+            if (!model) { notify('Enter a custom model ID', 'error'); return; }
             const context = document.getElementById('aiagent-context').value.trim();
             const useVision = document.getElementById('aiagent-vision').checked;
             const maxIterations = parseInt(document.getElementById('aiagent-iterations').value);
@@ -21880,11 +21885,6 @@ Binary data (${formatSize(data.length)})
                 ST3GGInputPorts.loadInput('aiagent-conceal-input', file).catch(error => notify(error.message, 'error'));
             });
 
-            // AI Agent iterations slider
-            document.getElementById('aiagent-iterations')?.addEventListener('input', (e) => {
-                document.getElementById('aiagent-iterations-value').textContent = e.target.value;
-            });
-
             // Shared Agent key restoration and saving live in st3gg-image-agent.js.
         });
     </script>
@@ -21892,15 +21892,15 @@ Binary data (${formatSize(data.length)})
     <script src="st3gg-inspection.js?v=20261219-processing-limits"></script>
     <script src="st3gg-analysis.js?v=20261219-processing-limits"></script>
     <script src="st3gg-knowledge.js?v=20261106-navigation1"></script>
-    <script src="st3gg-workflow.js?v=20261219-decode-input"></script>
+    <script src="st3gg-workflow.js?v=20261219-agent-status"></script>
     <script src="st3gg-workflow-ports.js?v=20261219-workspace-replacement"></script>
     <script src="st3gg-workbench.js?v=20261219-knowledgebase-header"></script>
-    <script src="st3gg-model-pricing.js?v=20261219-models1"></script>
-    <script src="st3gg-workflow-ui.js?v=20261219-models1"></script>
+    <script src="st3gg-model-pricing.js?v=20261219-picker-labels"></script>
+    <script src="st3gg-workflow-ui.js?v=20261219-vision-price"></script>
     <script src="polyglot-core.js?v=20261219-local-sync"></script>
     <script src="polyglot-demos.js"></script>
     <script src="st3gg-image-agent.js?v=20261219-local-sync"></script>
-    <script src="st3gg-agent-models.js?v=20261219-local-sync"></script>
+    <script src="st3gg-agent-models.js?v=20261219-agent-model-readouts"></script>
     <script src="st3gg-openrouter-auth.js?v=20261219-key-session"></script>
     <script src="polyglot-size.js?v=20261025-zipcomments5"></script>
     <script src="polyglot-payloads.js"></script>
@@ -21921,7 +21921,8 @@ Binary data (${formatSize(data.length)})
         if (new URLSearchParams(location.search).get('preview') === 'polyglot') {
             document.addEventListener('DOMContentLoaded', () => activatePolyglot({ announce: false }));
         } else if (new URLSearchParams(location.search).get('preview') === 'agent') {
-            document.addEventListener('DOMContentLoaded', () => document.querySelector('.tab[data-tab="aiagent"]').click());
+            document.addEventListener('DOMContentLoaded', () =>
+                document.getElementById('aiagent-tab-btn').dispatchEvent(new CustomEvent('click', { detail: { loadModels: true } })));
         }
     </script>
 </body>

@@ -3,15 +3,13 @@
     'use strict';
     const $ = id => document.getElementById(id), W = ST3GGWorkflow, T = ST3GGTransfers;
     function button(label, run, host) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-secondary'; b.textContent = label; b.onclick = run; host.append(b); return b; }
-    function modelSummary() {
-        for (const item of document.querySelectorAll('.workflow-model-summary')) item.textContent = `Image model: ${$('aiagent-image-model').value || 'Choose in Configuration'}`;
+    function iterationSummary() {
+        $('aiagent-iterations-value').textContent = $('aiagent-iterations').value;
     }
     document.addEventListener('DOMContentLoaded', () => {
-        const imageModel = $('aiagent-image-model');
-        imageModel.addEventListener('input', modelSummary);
-        imageModel.addEventListener('change', modelSummary);
-        document.addEventListener('st3gg-feature-change', modelSummary);
-        modelSummary();
+        $('aiagent-iterations').addEventListener('input', iterationSummary);
+        document.addEventListener('st3gg-feature-change', iterationSummary);
+        iterationSummary();
         const textShortcut = button('Continue in Text Lab', () => {
             document.querySelector('.tabs [data-tab="textlab"]').click(); $('textlab-secret').focus();
         }, $('encode-text').parentElement);
