@@ -1197,6 +1197,7 @@
     }
     document.addEventListener('st3gg-openrouter-key-change', () => { if (root) refreshNextAction(); });
     document.addEventListener(PolyImageLibrary.changeEvent, () => { void refreshSavedCarriers?.(); });
+    let initialSession;
     window.PolyFlow={
         session: {
             capture() {
@@ -1204,6 +1205,7 @@
                 return {root,selected,config,templates,drafts,newFiles:[...newFileDrafts],templateDrafts:[...templateDrafts],activeFile,activeStep,activeComment,templateId,templateTargets:[...templateTargets],canvasCamera,view,workspaceStage,reviewed,generated,runTouched,lastOutput,expanded:[...expanded],expandedContents:[...expandedContents]};
             },
             restore(saved) {
+                saved ??= structuredClone(initialSession);
                 if(!saved?.root || !Array.isArray(saved.root.entries))throw new Error('Invalid layer project.');
                 api.cancel();busy=false;progress='';error='';
                 api.replaceRoot(saved.root);root=saved.root;knownRoot=root;
@@ -1211,6 +1213,8 @@
                 C.reserveIds(Math.max(...nodes().map(n=>Number(n.id)||0)));
                 selected=saved.selected;Object.assign(config,saved.config);templates.splice(0,templates.length,...saved.templates);
                 newFileDrafts.clear();templateDrafts.clear();expanded.clear();expandedContents.clear();contentDisclosure.clear();
+                instructionErrors.clear();
+                help = null; presetOpen = false; presetQuery = ''; presetGroup = 'All'; previewPreset = ''; rootBaseline = 0;
                 for(const node of nodes())for(const entry of node.entries)fileDrafts.delete(entry);
                 for(const [entry,draft]of saved.drafts||[])fileDrafts.set(entry,draft);
                 for(const [id,draft]of saved.newFiles||[])newFileDrafts.set(id,draft);
@@ -1220,7 +1224,26 @@
                 canvasCamera=saved.canvasCamera||{x:0,y:0,zoom:1,fit:true};autoFit=false;view=saved.view||'plan';workspaceStage=saved.workspaceStage||'setup';reviewed=!!saved.reviewed;generated=!!saved.generated;runTouched=!!saved.runTouched;lastOutput=saved.lastOutput;imageDialogLayer=null;render();
             }
         },
-        init(bridge){api=bridge;root=api.getRoot();knownRoot=root;selected=root.id;if(!root.image&&!root.entries.length)newRun(null,true);document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(help){help=null;render();}else if(view){view='';render();}}});document.addEventListener('click',e=>{for(const menu of document.querySelectorAll('.nw-file-menu[open],.nw-phase-menu[open]'))if(!menu.contains(e.target))menu.open=false;});window.addEventListener('resize',()=>render());document.querySelector('.tabs [data-tab="polyglot"]')?.addEventListener('click',()=>requestAnimationFrame(()=>{autoFit=true;render();}));},
+        init(bridge){
+            api = bridge;
+            root = api.getRoot();
+            knownRoot = root;
+            selected = root.id;
+            if (!root.image && !root.entries.length) newRun(null, true);
+            initialSession = structuredClone(this.session.capture());
+            document.addEventListener('keydown', e => {
+                if (e.key !== 'Escape') return;
+                if (help) { help = null; render(); }
+                else if (view) { view = ''; render(); }
+            });
+            document.addEventListener('click', e => {
+                for (const menu of document.querySelectorAll('.nw-file-menu[open],.nw-phase-menu[open]')) {
+                    if (!menu.contains(e.target)) menu.open = false;
+                }
+            });
+            window.addEventListener('resize', () => render());
+            document.querySelector('.tabs [data-tab="polyglot"]')?.addEventListener('click', () => requestAnimationFrame(() => { autoFit = true; render(); }));
+        },
         render,error(message){error=message;render();},status(message){progress=message;if(busy||message)render();},setBusy(value){busy=value;if(value){error='';progress='';}render();},
         projectLoaded(){if(!api)return;expandedContents.clear();contentDisclosure.clear();root=api.getRoot();knownRoot=root;selected=root.id;generated=nodes().every(n=>n.image);reviewed=true;view='plan';activeFile=null;activeStep=null;lastOutput=null;config.count=nodes().length;config.source='upload';config.reference='';runTouched=false;render();},
         workflow: {

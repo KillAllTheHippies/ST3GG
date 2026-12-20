@@ -173,27 +173,46 @@
         $('encode-result').querySelector('h2').textContent = state.workflowResultKind === 'audio' ? 'Encoded audio' : 'Encoded image';
         return T.publish('encode.output', await encodedArtifact());
     }
-    async function outputCanvas(key, canvas, name, source, panel) {
+    async function outputCanvas(key, canvas, name, source) {
         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
         if (!blob) throw new Error('Could not prepare the output image.');
         const value = T.publish(key, T.artifact({ blob, name, source }));
-        showResult(key, value, panel); return value;
+        showResult(key, value);
+        return value;
     }
+
+    const resultPanels = new Map([
+        ['nested.encoded', 'matryoshka-panel'],
+        ['specter.encoded', 'godmode-panel'],
+        ['agent.carrier', 'aiagent-panel']
+    ]);
     const resultURLs = new Map();
-    function showResult(key, value, panel) {
+    function showResult(key, value) {
+        const panel = resultPanels.get(key);
+        if (!panel) return;
         const id = 'workflow-result-' + key.replace(/[^a-z0-9]/gi, '-');
-        let card = $(id); if (!card) { card = document.createElement('div'); card.id = id; card.className = 'card mt-4 workflow-result'; $(panel + '-panel').append(card); }
-        if (resultURLs.has(key)) URL.revokeObjectURL(resultURLs.get(key));
+        let card = $(id); if (!card) { card = document.createElement('div'); card.id = id; card.className = 'card mt-4 workflow-result'; $(panel).append(card); }
+        if (resultURLs.has(key)) {
+            URL.revokeObjectURL(resultURLs.get(key));
+            resultURLs.delete(key);
+        }
         card.replaceChildren(); const heading = document.createElement('h2'); heading.className = 'card-title'; heading.textContent = value.name; card.append(heading);
         if (isImage(value)) { const image = document.createElement('img'); const url = URL.createObjectURL(value.blob); resultURLs.set(key, url); image.src = url; image.alt = value.name; image.className = 'image-preview'; card.append(image); }
         const info = document.createElement('p'); info.textContent = `${value.source} · ${formatSize(value.blob.size)}`; card.append(info);
         const host = document.createElement('div'); host.className = 'result-actions'; card.append(host);
         const download = document.createElement('button'); download.className = 'btn btn-secondary'; download.textContent = 'Download'; download.onclick = () => T.download(value); host.append(download); T.mount(host, () => value);
     }
+    function restoreResults() {
+        for (const url of resultURLs.values()) URL.revokeObjectURL(url);
+        resultURLs.clear();
+        for (const card of document.querySelectorAll('.workflow-result')) card.remove();
+        for (const { id, value } of T.sources()) showResult(id, value);
+    }
+
     function attachArtifact(host, artifact) {
         const ext = { PNG: 'png', JPEG: 'jpg', ZIP: 'zip', PDF: 'pdf', GIF: 'gif', TEXT: 'txt', WAV: 'wav' }[artifact.format] || 'bin';
         const value = recordBytes('agent.' + artifact.id, artifact.data, artifact.filename || `artifact_${artifact.id}.${ext}`, 'Agent artifact');
         const actions = document.createElement('div'); actions.className = 'result-actions'; host.append(actions); T.mount(actions, () => value);
     }
-    window.ST3GGWorkflow = Object.freeze({ loadMedia, decodeInputRevision: () => decodeRevision, encodedArtifact, fromBytes, fromFile, recordBytes, recordEncoded, outputCanvas, showResult, attachArtifact, reveal, textArtifact });
+    window.ST3GGWorkflow = Object.freeze({ loadMedia, decodeInputRevision: () => decodeRevision, encodedArtifact, fromBytes, fromFile, recordBytes, recordEncoded, outputCanvas, restoreResults, attachArtifact, reveal, textArtifact });
 })();

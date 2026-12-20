@@ -82,7 +82,7 @@ const path = require('node:path');
         await evaluate('ST3GGInputPorts.loadInput("encode-carrier-input", carrierFile)');
         await click('#work-count');
         await evaluate('[...document.querySelectorAll("#work-picker .work-item button")].find(button => button.textContent === "Save image + ZIP").click()');
-        await wait('document.querySelector("#work-picker [aria-label^=\"Delete saved carrier\"]") !== null');
+        await wait(`document.querySelector('#work-picker [aria-label^="Delete saved carrier"]') !== null`);
         await check(`(async () => {
             const [item] = await carrierTab.PolyImageLibrary.list();
             const zip = await PolyCore.readZip(item.bytes);
@@ -114,7 +114,7 @@ const path = require('node:path');
         await wait('document.querySelector("#work-picker .work-saved").textContent.includes("No carrier images saved")');
         await check('carrierTab.PolyImageLibrary.list().then(items => items.length === 0)', 'Deleting a saved carrier removes it from another tab');
         await evaluate('[...document.querySelectorAll("#work-picker .work-item button")].find(button => button.textContent === "Save image + ZIP").click()');
-        await wait('document.querySelector("#work-picker [aria-label^=\"Delete saved carrier\"]") !== null');
+        await wait(`document.querySelector('#work-picker [aria-label^="Delete saved carrier"]') !== null`);
         await evaluate('[...document.querySelectorAll("#work-picker .work-saved button")].find(button => button.textContent === "Clear saved carriers").click()');
         await wait('document.querySelector("#work-picker .work-saved").textContent.includes("No carrier images saved")');
         await check('carrierTab.PolyImageLibrary.list().then(items => items.length === 0)', 'Clear saved carriers removes all saved records');

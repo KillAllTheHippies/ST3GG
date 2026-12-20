@@ -25,10 +25,14 @@
         const values = {};
         // Transient processing handles and running flags never resume as live jobs.
         for (const [key, value] of Object.entries(state)) if (!/Running|Aborted|IsPlaying|Context|Source$|Promise$|Controller$/.test(key) && (settings.outputs || !/Result|extracted|Extracted|Decoded|Encoded|Findings|Artifacts|Report|Inspection/.test(key))) values[key] = value;
+        const artifacts = T.sources().filter(({ id }) => {
+            const isInput = id.startsWith('input:') || id.startsWith('upload:');
+            return isInput ? settings.inputs : settings.outputs;
+        });
         return {
             version: 1, fields: formValues(), state: settings.inputs ? values : {},
             polyglot: settings.inputs ? PolyFlow.session.capture() : null,
-            outputs: settings.outputs ? T.sources() : [],
+            outputs: artifacts,
             tab: document.querySelector('.tabs .tab.active')?.dataset.tab || 'encode',
             modes: settings.inputs ? { polyglot: !!state.polyglotMode, matryoshka: !!state.matryoshkaMode, godmode: !!state.godmodeActive, textlab: textLabUnlocked } : {}
         };
@@ -75,8 +79,10 @@
                 const tab = document.querySelector(`.tabs [data-tab="${id}"]`); if (tab) tab.style.display = saved.modes?.[flag] ? '' : 'none';
             }
             textLabUnlocked = !!saved.modes?.textlab;
-            if (saved.polyglot) PolyFlow.session.restore(saved.polyglot);
-            T.clear(); for (const item of saved.outputs) T.publish(item.id, T.artifact(item.value));
+            PolyFlow.session.restore(saved.polyglot);
+            T.clear();
+            for (const item of saved.outputs) T.publish(item.id, T.artifact(item.value));
+            ST3GGWorkflow.restoreResults();
             // Recreate previews from saved bytes/canvases; never reuse expired object URLs.
             for (const [key, id] of [['carrierCanvas', 'encode-carrier-preview'], ['decodeCanvas', 'decode-image-preview'], ['analyzeCanvas', 'analyze-image-preview'], ['matryoshkaOuterCarrier', 'matryoshka-outer-preview'], ['matryoshkaDecodeCanvas', 'matryoshka-decode-preview'], ['godmodeCarrierCanvas', 'godmode-carrier-preview'], ['godmodeDecodeCanvas', 'godmode-decode-preview'], ['aiAgentRevealCanvas', 'aiagent-reveal-preview'], ['aiAgentConcealCanvas', 'aiagent-conceal-preview']]) {
                 const el = document.getElementById(id); if (!el) continue;

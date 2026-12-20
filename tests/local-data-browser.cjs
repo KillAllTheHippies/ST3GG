@@ -157,6 +157,90 @@ const http = require('node:http');
         await check('ST3GGSession.canSave', 'Reload reconciles another tab’s saved changes');
         await evaluate(`window.deletedId=ST3GGSession.active.id;await ST3GGSession.remove('projects',deletedId);document.getElementById('encode-text').value='Do not resurrect deleted project';ST3GGSession.changed();await ST3GGSession.flush();`);
         await check('!(await ST3GGLocalStore.get("projects",deletedId))', 'Deleting current project stops autosave from resurrecting it');
+        await evaluate(`
+            await ST3GGSession.configure({inputs:false,outputs:true});
+            ST3GGTransfers.clear();
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 8;
+            const png = await new Promise(resolve => canvas.toBlob(resolve));
+            await ST3GGInputPorts.loadInput('decode-image-input', new File([png], 'direct-upload.png', {type:'image/png'}));
+            window.directUploadHash = await ST3GGLocalStore.hash(new Uint8Array(await png.arrayBuffer()));
+            ST3GGWorkbench.open();
+        `);
+        await wait('!!document.querySelector("#work-picker .work-upload input")');
+        await evaluate(`
+            const picker = document.querySelector('#work-picker .work-upload input');
+            const files = new DataTransfer();
+            const file = new File(['Workbench attachment'], 'workbench-upload.txt', {type:'text/plain'});
+            window.workbenchUploadHash = await ST3GGLocalStore.hash(new Uint8Array(await file.arrayBuffer()));
+            files.items.add(file);
+            picker.files = files.files;
+            picker.dispatchEvent(new Event('change'));
+        `);
+        await wait('ST3GGTransfers.sources().some(({id}) => id === "upload:workbench-upload.txt")');
+        await evaluate(`
+            document.getElementById('work-picker').close();
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 3;
+            await ST3GGWorkflow.outputCanvas('specter.encoded', canvas, 'project-b.png', 'SPECTER');
+            window.projectB = (await ST3GGSession.saveAs('Results only')).id;
+        `);
+        await check(`
+            const project = await ST3GGLocalStore.get('projects', projectB);
+            const saved = await ST3GGLocalStore.unpack(project.data);
+            return saved.polyglot === null && saved.outputs.length === 1 && saved.outputs[0].id === 'specter.encoded' &&
+                ST3GGTransfers.sources().length === 3;
+        `, 'Result retention keeps generated artifacts without retaining either upload source');
+        await check(`
+            HTMLAnchorElement.prototype.click = function () {
+                window.fixtureDownload = fetch(this.href).then(response => response.blob())
+                    .then(blob => new File([blob], this.download, {type:blob.type}));
+            };
+            await ST3GGSession.exportProject(projectB);
+            const file = await window.fixtureDownload;
+            const zip = await PolyCore.readZip(new Uint8Array(await file.arrayBuffer()));
+            const assets = zip.entries.filter(entry => entry.name.startsWith('assets/'));
+            return assets.length === 1 && !assets.some(entry => ['assets/' + directUploadHash, 'assets/' + workbenchUploadHash].includes(entry.name));
+        `, 'A results-only export contains the result and omits the uploaded bytes');
+        await evaluate(`
+            await ST3GGSession.configure({inputs:true,outputs:false});
+            window.retainedInputs = ST3GGSession.capture().outputs.map(({id}) => id);
+            await ST3GGSession.configure({outputs:true});
+            const run = PolyFlow.session.capture();
+            run.root.prompt = 'Project A layer prompt';
+            run.config.brief = 'Project A brief';
+            run.root.entries.push({name:'project-a-only.txt',kind:'file',bytes:new Uint8Array([42])});
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 5;
+            await ST3GGWorkflow.outputCanvas('nested.encoded', canvas, 'a-nested.png', 'Nested image payloads');
+            await ST3GGWorkflow.outputCanvas('specter.encoded', canvas, 'project-a.png', 'SPECTER');
+            window.projectA = (await ST3GGSession.saveAs('With layers')).id;
+            window.oldNestedPreview = document.querySelector('#workflow-result-nested-encoded img').src;
+            document.getElementById('local-save-status').click();
+        `);
+        await check('retainedInputs.length===2 && retainedInputs.includes("input:decode-image-input") && retainedInputs.includes("upload:workbench-upload.txt")', 'Input retention keeps uploads independently of results');
+        await wait('[...document.querySelectorAll("#local-data-inventory summary")].some(row => row.textContent.startsWith("Results only ·"))');
+        await evaluate(`
+            const row = [...document.querySelectorAll('#local-data-inventory summary')].find(row => row.textContent.startsWith('Results only ·'));
+            row.click();
+            row.parentElement.querySelector('button').click();
+        `);
+        await wait('ST3GGSession.active.id === projectB && !document.getElementById("local-data-dialog").open');
+        await check(`
+            const run = PolyFlow.session.capture();
+            return run.root.prompt !== 'Project A layer prompt' && !run.config.brief && !run.root.image &&
+                !run.root.entries.some(entry => entry.name === 'project-a-only.txt');
+        `, 'Opening a project without saved layers resets the workspace');
+        await check(`
+            const card = document.getElementById('workflow-result-specter-encoded');
+            const previewRevoked = await fetch(oldNestedPreview).then(() => false, () => true);
+            card.querySelector('button').click();
+            const downloaded = await window.fixtureDownload;
+            return previewRevoked && !document.getElementById('workflow-result-nested-encoded') &&
+                card.querySelector('h2').textContent === 'project-b.png' && downloaded.name === 'project-b.png';
+        `, 'Project restore removes missing result cards and restores the selected project’s downloads');
+        await evaluate('await ST3GGSession.openProject(projectA);');
+        await check('PolyFlow.session.capture().root.prompt==="Project A layer prompt" && document.querySelector("#workflow-result-nested-encoded h2").textContent==="a-nested.png"', 'Reopening the previous project restores its saved layers and results');
         await evaluate(`await ST3GGSession.clearAll();document.getElementById('encode-text').value='After clear';ST3GGSession.changed();await ST3GGSession.flush();`);
         await check('(await ST3GGLocalStore.list("projects")).length===0 && (await ST3GGLocalStore.list("assets")).length===0 && (await ST3GGLocalStore.list("history")).length===0', 'Clear all removes projects, history and unreferenced assets');
         await reload();

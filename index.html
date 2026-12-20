@@ -10442,7 +10442,7 @@
                 // Encode from innermost to outermost
                 const result = await matryoshkaEncode(payload, carriers, channelName, bitsPerChannel, embedMode);
 
-                await ST3GGWorkflow.outputCanvas('nested.encoded', result.canvas, 'nested_payloads.png', 'Nested image payloads', 'matryoshka');
+                await ST3GGWorkflow.outputCanvas('nested.encoded', result.canvas, 'nested_payloads.png', 'Nested image payloads');
 
                 notify(`🪆 Encoded! ${depth} layers, ${modeLabel}, ${outerCanvas.width}x${outerCanvas.height}`, 'success');
 
@@ -11450,7 +11450,7 @@
                 }
 
                 const ghostSuffix = ghost ? '_ghost' : '';
-                await ST3GGWorkflow.outputCanvas('specter.encoded', resultCanvas, `specter_${embedMode}${ghostSuffix}.png`, 'SPECTER', 'godmode');
+                await ST3GGWorkflow.outputCanvas('specter.encoded', resultCanvas, `specter_${embedMode}${ghostSuffix}.png`, 'SPECTER');
 
                 const modeInfo = embedMode === 'dct' ? 'DCT (compression-resistant)' : `LSB ${density}% density`;
                 const ghostInfo = ghost ? ' + 👻 Ghost Mode' : '';
@@ -19242,7 +19242,7 @@
                 notify('Carrier image generated', 'success');
             }
 
-            if (state.aiAgentConcealCanvas) await ST3GGWorkflow.outputCanvas('agent.carrier',state.aiAgentConcealCanvas,'agent-carrier.png','Agent carrier','aiagent');
+            if (state.aiAgentConcealCanvas) await ST3GGWorkflow.outputCanvas('agent.carrier',state.aiAgentConcealCanvas,'agent-carrier.png','Agent carrier');
             if(!generated)void window.ST3GGSession?.recordGeneration({source:'Local Agent carrier',prompt,canvas:state.aiAgentConcealCanvas,status:'complete',created:Date.now()});
             btn.disabled = false;
         }
