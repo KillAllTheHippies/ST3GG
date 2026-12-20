@@ -8,7 +8,7 @@
     let objectURLs = [], canvasController = null, canvasCamera = {x:0,y:0,zoom:1,fit:true}, rootBaseline = 0;
     const expandedContents = new Set();
     const contentDisclosure = new Map();
-    let autoFit=true, imageDialogLayer=null, refreshSavedCarriers;
+    let autoFit=true, imageDialogLayer=null, refreshSavedCarriers, runPlanner, syncRunPlanner;
     const expanded = new Set(), fileDrafts = new WeakMap(), newFileDrafts = new Map(), templateDrafts = new Map(), instructionErrors = new Map();
     const config = { count: 3, shape: 'chain', source: 'ai', width: 1024, height: 1024, brief: '', reference: '', planModel: '', localStyle: 'texture', variables: { title: 'Layer notes', notes: 'Archive contents for this layer.' } };
     const templates = [{id:'layer-notes',name:'Layer traversal',filename:'README.md',content:'{{layer.instructions}}\n'},{id:'agent-instructions',name:'Agent traversal',filename:'AGENTS.md',content:'{{layer.instructions}}\n'}];
@@ -632,12 +632,21 @@
         const input=document.querySelector('.nw-run [data-focus="api-key"]');
         input?.focus({preventScroll:true});input?.scrollIntoView({block:'center',behavior:'instant'});
     }
-    function drawModelSettings(body) {
-        note(body,'Connection, image model and planning defaults are shared in Configuration.');
+    function drawSharedModelSettings(body) {
         button(body,'Open Configuration',()=>document.querySelector('.tabs [data-tab="configuration"]').click());
         note(body,'Image model: '+(ST3GGImageAgent.settings().model||'Not selected'));
-        field(body,'Planning model for this run (optional)',config.planModel,v=>{config.planModel=v.trim();},{key:'plan-model-override'});
-        note(body,'Leave blank to use the shared planning model.');
+    }
+    function drawModelSettings(body) {
+        drawSharedModelSettings(body);
+        if (!runPlanner) {
+            runPlanner = el('div', null, 'nw-run-model');
+            syncRunPlanner = ST3GGAgentModels.mountRunPlanner(runPlanner, value => {
+                config.planModel = value;
+                document.dispatchEvent(new CustomEvent('st3gg-session-change'));
+            });
+        }
+        syncRunPlanner(config.planModel || '');
+        body.append(runPlanner);
     }
     function drawLayoutDescription(parent) {
         const list=nodes(), children=list.filter(n=>n.parent===root), deep=list.filter(n=>n.parent&&n.parent!==root);
@@ -844,7 +853,6 @@
         for(const entry of node.entries){const r=row(files,'nw-file-row');const b=button(r,'',()=>entry.child?select(entry.child):entry.kind==='folder'?viewFolder(node,entry):editFile(node,entry),'nw-file-name');
             if(entry.child?.image)image(b,entry.child.image,'nw-file-thumbnail');else b.append(icon(entry.child?'archive':entry.kind==='folder'?'folder':'file-text'));b.append(el('span',entry.name));
             archiveHint(b,entry.child?`Select the enclosed image layer ${entry.name}.`:entry.kind==='folder'?`Browse the ${entry.name} folder in ${node.name}'s ZIP.`:`View or edit ${entry.name} in ${node.name}'s ZIP.`);
-            if(entry.child)badge(r,'Child layer');else if(entry.template)badge(r,entry.template.override?'Override':'Template linked');
             archiveHint(button(r,entry.commentBytes?.length?'Comment':'Add comment',()=>editComment(node,entry),'nw-entry-comment nw-comment-action'),(entry.commentBytes?.length?'Edit':'Add')+' the ZIP entry comment for '+entry.name+'.');
             const menu=el('details',null,'nw-file-menu');const summary=el('summary');summary.append(icon('dots'));summary.setAttribute('aria-label','Actions for '+entry.name);menu.append(summary);r.append(menu);const items=el('div');menu.append(items);
             archiveHint(summary,`Download, rename or manage ${entry.name} in this ZIP.`);
@@ -996,7 +1004,6 @@
         if(draft.binary){if(C.format(draft.entry.bytes))image(parent,draft.entry.bytes,'nw-file-preview');note(parent,`${PolySize.format(draft.entry.bytes.length)} · exact file contents retained`);button(parent,'Download file',()=>api.download(draft.entry.bytes,draft.entry.name));return;}
         field(parent,'Archive path',draft.name,v=>{draft.name=v;},{key:'file-name'});
         const textarea=field(parent,'Contents',draft.text,v=>{draft.text=v;},{area:true,key:'file-content',live:true});textarea.classList.add('nw-file-text');
-        if(draft.entry?.template)badge(parent,draft.entry.template.override?'File override':'Template linked');
         const actions=row(parent);button(actions,`Save to ${node.name} ZIP`,saveFile,'primary');button(actions,'Download text',()=>api.download(textEncoder.encode(draft.text),draft.name));button(actions,'Discard edits',()=>{draft.text=draft.initial;if(draft.creating){newFileDrafts.delete(draft.nodeId);activeFile=null;}view='';render();});
         note(parent,'Saves the archive path and contents in this layer. Build and download to export the updated image.');
     }
@@ -1161,7 +1168,7 @@
         }
         if(source==='ai'){
             drawPrompt(sourcePanel,node);
-            disclosure(sourcePanel,'Image model settings','image-dialog-model',drawModelSettings);
+            disclosure(sourcePanel,'Image model settings','image-dialog-model',drawSharedModelSettings);
         }
         const actions=row(sourcePanel,'nw-dialog-actions');button(actions,'Cancel',close,'quiet');
         const action=imageAction(node);button(actions,action.label,async()=>{imageDialogLayer=null;dialog.close();dialog.remove();await action.run();},'primary');

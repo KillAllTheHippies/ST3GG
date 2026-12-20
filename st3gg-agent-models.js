@@ -60,7 +60,7 @@
         ];
     }
 
-    function mountPicker(input, kind, preference, listId = input.id + '-options') {
+    function mountPicker(input, kind, preference, listId = input.id + '-options', { onChoose, defaultLabel } = {}) {
         const isAnalysis = kind === 'analysis';
         const label = input.parentElement.querySelector('label');
         label.htmlFor = input.id;
@@ -102,10 +102,11 @@
         input.setAttribute('aria-controls', list.id);
         input.setAttribute('aria-describedby', status.id + ' ' + price.id);
         input.setAttribute('aria-expanded', 'false');
-        if (!isAnalysis) input.value = readPreference(preference) ?? input.value;
+        if (!isAnalysis && preference) input.value = readPreference(preference) ?? input.value;
 
         let catalog = new Map(), lastFetch = 0, loading = false, problem = '';
         let searching = false, recommendedOpen = true, shown = 40, matchCount = 0, active = -1;
+        let selectedValue = input.value;
 
         function updateDetails() {
             const count = catalog.size;
@@ -128,11 +129,19 @@
             input.setAttribute('aria-expanded', 'false');
             input.removeAttribute('aria-activedescendant');
             active = -1;
+            if (onChoose && input.value !== selectedValue) {
+                input.value = selectedValue;
+                updateDetails();
+            }
         }
 
         function choose(id) {
             input.value = id;
-            input.dispatchEvent(new Event('change', { bubbles: true }));
+            if (onChoose) {
+                selectedValue = id;
+                onChoose(id);
+                updateDetails();
+            } else input.dispatchEvent(new Event('change', { bubbles: true }));
             input.focus({ preventScroll: true });
             close();
         }
@@ -158,6 +167,7 @@
                     ...recommended.map(model => [model.id, model])]).values()] : [];
             const filtered = models.filter(model =>
                 terms.every(term => (model.id + ' ' + model.name).toLowerCase().includes(term)));
+            if (defaultLabel && !query) filtered.unshift({ id: '', name: defaultLabel });
             const sections = isAnalysis ? analysisSections(filtered, !!lastFetch) : [{ models: filtered }];
             matchCount = filtered.length;
             list.replaceChildren();
@@ -191,15 +201,15 @@
                     option.tabIndex = -1;
                     option.setAttribute('role', 'option');
                     option.setAttribute('aria-selected', 'false');
-                    option.append(node('span', model.name, 'agent-model-name'), node('small', model.id),
-                        node('span', ST3GGModelPricing.describe(model, kind), 'agent-model-price'));
+                    option.append(node('span', model.name, 'agent-model-name'));
+                    if (model.id) option.append(node('small', model.id), node('span', ST3GGModelPricing.describe(model, kind), 'agent-model-price'));
                     option.onmousedown = event => event.preventDefault();
                     option.onclick = () => choose(model.id);
                     host.append(option);
                 }
             }
 
-            if (query && !models.some(model => model.id.toLowerCase() === query)) {
+            if (query && (!onChoose || query.includes('/')) && !models.some(model => model.id.toLowerCase() === query)) {
                 const custom = node('button', 'Use model ID: ' + input.value.trim(), 'agent-model-custom');
                 custom.type = 'button';
                 custom.onmousedown = event => event.preventDefault();
@@ -217,9 +227,11 @@
         }
 
         function open() {
+            const wasClosed = popup.hidden;
             popup.hidden = false;
             input.setAttribute('aria-expanded', 'true');
             draw();
+            if (onChoose && wasClosed) popup.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
 
         async function load(force = false) {
@@ -240,18 +252,21 @@
                 refresh.disabled = false;
                 updateDetails();
                 draw();
+                if (onChoose && !popup.hidden) popup.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             }
         }
 
         input.addEventListener('focus', () => { searching = false; shown = 40; open(); void load(); });
-        input.addEventListener('input', () => {
-            if (!isAnalysis) savePreference(preference, input.value);
+        input.addEventListener('input', event => {
+            if (onChoose) event.stopPropagation();
+            if (!isAnalysis && preference) savePreference(preference, input.value);
             searching = true;
             shown = 40;
             updateDetails();
             open();
         });
         input.addEventListener('change', () => {
+            if (!preference) return;
             if (isAnalysis) select.value = 'custom';
             savePreference(preference, input.value.trim(), isAnalysis);
             updateDetails();
@@ -278,7 +293,7 @@
                 const options = visibleOptions(), id = input.value.trim();
                 if (options[active]) choose(options[active].dataset.modelId);
                 else if (searching && id && !id.includes('/') && options.length) choose(options[0].dataset.modelId);
-                else if (id) choose(id);
+                else if (id && (!onChoose || id.includes('/'))) choose(id);
                 else close();
             }
         });
@@ -298,7 +313,12 @@
         document.addEventListener('pointerdown', event => { if (!wrap.contains(event.target)) close(); });
         wrap.addEventListener('focusout', event => { if (!wrap.contains(event.relatedTarget)) close(); });
         updateDetails();
-        return { load, close, draw, updateDetails };
+        return { load, close, draw, updateDetails, syncValue(value) {
+            selectedValue = value;
+            input.value = value;
+            close();
+            updateDetails();
+        } };
     }
 
     const imageInput = document.getElementById('aiagent-image-model');
@@ -345,6 +365,16 @@
     updatePlacement();
 
     window.ST3GGAgentModels = {
+        mountRunPlanner(host, onChoose) {
+            const input = node('input', null, 'input');
+            input.id = 'nw-run-planning-model';
+            input.type = 'text';
+            input.dataset.focus = 'plan-model-override';
+            input.placeholder = 'Configuration default';
+            host.append(node('label', 'Planning model for this run'), input);
+            const picker = mountPicker(input, 'planning', null, undefined, { onChoose, defaultLabel: 'Use Configuration default' });
+            return picker.syncValue;
+        },
         recordUse(id) {
             if (typeof id !== 'string' || !id) return;
             usage[id] = { count: frequency(id) + 1 };
