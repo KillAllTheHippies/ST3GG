@@ -35,6 +35,7 @@
     }
     function open() {
         if (dialog.open) return;
+        dialog.returnValue = '';
         dialog.showModal();
         positionDialog();
         trigger.setAttribute('aria-expanded', 'true');
@@ -133,7 +134,9 @@
                     try {
                         const asset = await S.get('assets', id);
                         if (!asset) throw new Error('This saved carrier is unavailable.');
-                        await ST3GGWorkbench.mountCarrierArchive(archive, asset.blob, carrierSignal);
+                        await ST3GGWorkbench.mountCarrierArchive(archive, asset.blob, carrierSignal, {
+                            workspace: { name: label, source: 'Saved carrier', onOpen: () => dialog.close('workspace') }
+                        });
                     } catch (error) {
                         if (!carrierSignal.aborted && row.isConnected) message(error.message, true);
                     }
@@ -266,9 +269,10 @@
         body = el('div'); body.id = 'local-data-inventory';
         dialog.append(header, feedback, body); document.body.append(dialog);
         dialog.addEventListener('close', () => {
-            if (!dialog.open) clearCarrierPreviews();
+            if (dialog.open) return;
+            clearCarrierPreviews();
             trigger.setAttribute('aria-expanded', 'false');
-            trigger.focus({ preventScroll: true });
+            if (dialog.returnValue !== 'workspace') trigger.focus({ preventScroll: true });
         });
         const onBackdrop = event => {
             const rect = dialog.getBoundingClientRect();

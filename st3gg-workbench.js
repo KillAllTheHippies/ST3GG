@@ -108,12 +108,13 @@
         PolyCore.check(signal);
         return contents;
     }
-    async function mountCarrierArchive(host, blob, signal, { containerEnd } = {}) {
+    async function mountCarrierArchive(host, blob, signal, { containerEnd, workspace } = {}) {
         // The image signature and ZIP end record are enough to detect the appended archive.
         const sample = new Blob([blob.slice(0, 4), blob.slice(Math.max(4, blob.size - 65557))]);
         const bytes = new Uint8Array(await sample.arrayBuffer());
         if (signal.aborted || !host.isConnected || !PolyCore.hasImageArchive(bytes)) return;
         const fromScan = containerEnd !== undefined;
+        const workspaceSource = workspace || (fromScan && { name: blob.name, source: 'Analyze' });
         const details = el('details');
         const heading = el('summary', fromScan ? 'Checking appended ZIP' : 'Archive contents');
         details.open = true;
@@ -124,11 +125,12 @@
                 if (fromScan && directory.startOffset < containerEnd) throw new Error('The ZIP directory points inside the image container.');
                 const count = directory.entries.length;
                 heading.textContent = fromScan ? `Image + ZIP detected · ${count} ${count === 1 ? 'entry' : 'entries'}` : `Archive contents · ${count}`;
-                if (fromScan) {
+                if (workspaceSource) {
                     const actions = el('div', null, 'result-actions');
                     const status = el('p', null, 'work-status');
                     status.setAttribute('role', 'status');
-                    openWorkspaceButton(actions, () => T.artifact({ blob, name: blob.name, source: 'Analyze', imageArchive: true }), status);
+                    const { name, source, onOpen } = workspaceSource;
+                    openWorkspaceButton(actions, () => T.artifact({ blob, name, source, imageArchive: true }), status, onOpen);
                     preview.append(actions, status);
                 }
                 preview.append(archiveEntries(directory, signal));
@@ -184,10 +186,15 @@
         header.append(controls); row.append(header, panel);
         return { row, controls };
     }
-    async function send(value, id = target, trigger) {
+    async function send(value, id = target, trigger, onOpen) {
         const port = T.input(id);
         if (!port) return;
         const fromOutside = !dialog.open;
+        const finish = () => {
+            if (dialog.open) close();
+            onOpen?.();
+            port.reveal?.(value);
+        };
         let result;
         try {
             result = await T.transfer(value, id);
@@ -202,20 +209,17 @@
                     : `${port.label} already contains work. Replace this input? Other inputs and settings will be kept.`;
                 body.append(el('p', question));
                 button('Replace input', async () => {
-                    try { await T.transfer(value, id, { replace: true }); close(); port.reveal?.(value); }
+                    try { await T.transfer(value, id, { replace: true }); finish(); }
                     catch (error) { body.append(el('p', error.message, 'work-error')); }
                 }, body);
                 button('Cancel', close, body).focus();
-            } else {
-                if (dialog.open) close();
-                port.reveal?.(value);
-            }
+            } else finish();
         } catch (error) {
             if (dialog.open) $('work-picker-body').prepend(el('p', error.message, 'work-error'));
             else if (fromOutside) throw error;
         }
     }
-    function openWorkspaceButton(host, load, status) {
+    function openWorkspaceButton(host, load, status, onOpen) {
         const control = button('Open workspace', async () => {
             control.disabled = true;
             status.textContent = '';
@@ -224,7 +228,7 @@
                 if (!file || !control.isConnected) return;
                 const destination = T.input('polyglot.open');
                 if (!destination.available()) activatePolyglot({ navigate: false, announce: false });
-                await send(file, destination.id, control);
+                await send(file, destination.id, control, onOpen);
             } catch (error) {
                 status.textContent = error.message || 'Could not open this workspace.';
             } finally { control.disabled = false; }
