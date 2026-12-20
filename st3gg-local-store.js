@@ -77,9 +77,12 @@
             return;
         }
         if (data.$type === 'object' && data.values) {
-            for (const [key, value] of Object.entries(data.values)) {
-                const fileName = key === 'bytes' || key === 'blob' ? data.values.name : undefined;
-                visitAssetReferences(value, visit, fileName);
+            const values = data.values;
+            const isLayer = typeof values.id === 'number' && values.entries?.$type === 'array';
+            for (const [key, value] of Object.entries(values)) {
+                const hasFilename = key === 'bytes' || key === 'blob' ||
+                    (isLayer && (key === 'image' || key === 'baseImage' || key === 'original'));
+                visitAssetReferences(value, visit, hasFilename ? values.name : undefined);
             }
             return;
         }

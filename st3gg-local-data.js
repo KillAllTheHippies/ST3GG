@@ -103,9 +103,9 @@
                 if (!value) throw new Error('This saved file is unavailable.');
                 const blob = value.blob;
                 let type = mime || blob.type;
-                if (!name && !savedExtensions.has(type)) {
+                if (!type || (!name && !savedExtensions.has(type.split(';')[0]))) {
                     const header = await blob.slice(0, 16).arrayBuffer();
-                    type = ST3GGWorkflow.fromBytes(header, 'saved-file', 'Local data', type).blob.type;
+                    type = ST3GGWorkflow.fromBytes(header, name || 'saved-file', 'Local data', type).blob.type;
                 }
                 const extension = savedExtensions.get(type.split(';')[0]) || 'bin';
                 ST3GGTransfers.download(ST3GGTransfers.artifact({ blob: blob.slice(0, blob.size, type), name: name || `saved-file.${extension}`, source: 'Local asset' }));
@@ -117,7 +117,7 @@
                 const value = ST3GGWorkflow.fromBytes(raw, name || 'saved-file', 'Local data', mime || asset.blob.type);
                 row.querySelector('.local-file-preview')?.remove();
                 if(value.blob.type.startsWith('image/')) {
-                    const image=el('img');image.className='local-file-preview';image.alt='Saved image';
+                    const image=el('img');image.className='local-file-preview';image.alt=name || 'Saved image';
                     const reader=new FileReader();reader.onload=()=>{image.src=reader.result;row.append(image);};reader.readAsDataURL(value.blob);
                 } else {let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(raw.slice(0,8192));}catch{text='Binary file · '+bytes(raw.length);}row.append(el('pre',text,'local-file-preview'));}
             });
