@@ -124,6 +124,13 @@
                 if (fromScan && directory.startOffset < containerEnd) throw new Error('The ZIP directory points inside the image container.');
                 const count = directory.entries.length;
                 heading.textContent = fromScan ? `Image + ZIP detected · ${count} ${count === 1 ? 'entry' : 'entries'}` : `Archive contents · ${count}`;
+                if (fromScan) {
+                    const actions = el('div', null, 'result-actions');
+                    const status = el('p', null, 'work-status');
+                    status.setAttribute('role', 'status');
+                    openWorkspaceButton(actions, () => T.artifact({ blob, name: blob.name, source: 'Analyze', imageArchive: true }), status);
+                    preview.append(actions, status);
+                }
                 preview.append(archiveEntries(directory, signal));
             } catch (error) {
                 if (!signal.aborted && fromScan) heading.textContent = 'Appended ZIP could not be verified';
@@ -177,22 +184,52 @@
         header.append(controls); row.append(header, panel);
         return { row, controls };
     }
-    async function send(value, id = target) {
+    async function send(value, id = target, trigger) {
         const port = T.input(id);
         if (!port) return;
+        const fromOutside = !dialog.open;
         let result;
         try {
             result = await T.transfer(value, id);
             if (result.needsReplacement) {
                 const body = clearWork();
-                body.append(el('p', `${port.label} already contains work. Replace this input? Other inputs and settings will be kept.`));
+                if (!dialog.open) {
+                    lastFocus = trigger || document.activeElement;
+                    $('work-picker-title').textContent = 'Replace workspace?';
+                    dialog.showModal();
+                }
+                const question = id === 'polyglot.open' ? 'Replace the current Image + ZIP workspace with this file?'
+                    : `${port.label} already contains work. Replace this input? Other inputs and settings will be kept.`;
+                body.append(el('p', question));
                 button('Replace input', async () => {
                     try { await T.transfer(value, id, { replace: true }); close(); port.reveal?.(value); }
                     catch (error) { body.append(el('p', error.message, 'work-error')); }
                 }, body);
                 button('Cancel', close, body).focus();
-            } else { close(); port.reveal?.(value); }
-        } catch (error) { $('work-picker-body').prepend(el('p', error.message, 'work-error')); }
+            } else {
+                if (dialog.open) close();
+                port.reveal?.(value);
+            }
+        } catch (error) {
+            if (dialog.open) $('work-picker-body').prepend(el('p', error.message, 'work-error'));
+            else if (fromOutside) throw error;
+        }
+    }
+    function openWorkspaceButton(host, load, status) {
+        const control = button('Open workspace', async () => {
+            control.disabled = true;
+            status.textContent = '';
+            try {
+                const file = await load();
+                if (!file || !control.isConnected) return;
+                const destination = T.input('polyglot.open');
+                if (!destination.available()) activatePolyglot({ navigate: false, announce: false });
+                await send(file, destination.id, control);
+            } catch (error) {
+                status.textContent = error.message || 'Could not open this workspace.';
+            } finally { control.disabled = false; }
+        }, host);
+        control.classList.add('work-open-workspace');
     }
     function savedCarriers(body, input, signal) {
         const library = PolyImageLibrary;
@@ -222,21 +259,21 @@
                 for (const item of items) {
                     const value = ST3GGWorkflow.fromBytes(item.bytes, item.name, 'Saved carrier', item.type);
                     const { row, controls } = workItem(value, signal);
-                    const useSaved = action => () => run(async () => {
+                    const loadSaved = async () => {
                         const current = await library.get(item.id);
                         if (!saved.isConnected || !dialog.open) return;
                         if (!current) throw new Error('This saved carrier has been deleted.');
-                        await action(ST3GGWorkflow.fromBytes(current.bytes, current.name, 'Saved carrier', current.type));
+                        return ST3GGWorkflow.fromBytes(current.bytes, current.name, 'Saved carrier', current.type);
+                    };
+                    const useSaved = action => () => run(async () => {
+                        const value = await loadSaved();
+                        if (value) await action(value);
                     });
                     if (input?.accepts(value)) {
                         button('Use this', useSaved(file => send(file, input.id)), controls);
                     } else if (!input) {
                         if (value.imageArchive) {
-                            button('Open workspace', useSaved(file => {
-                                const destination = T.input('polyglot.open');
-                                if (!destination.available()) activatePolyglot({ navigate: false, announce: false });
-                                return send(file, destination.id);
-                            }), controls);
+                            openWorkspaceButton(controls, loadSaved, status);
                         }
                         button('Download', useSaved(T.download), controls);
                     }

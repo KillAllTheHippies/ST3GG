@@ -145,12 +145,25 @@ const path = require('node:path');
         await check('getComputedStyle(document.querySelector("#inspection-archive .work-archive button")).color==="rgb(203, 213, 219)"','Archive download buttons use the same visible text color as other inspection actions');
         await evaluate('document.querySelector("#inspection-archive").scrollIntoView({block:"start"})');
         await screenshot('13-analyze-nested-archive.png');
+        await click('#inspection-archive .work-open-workspace');
+        await wait('document.getElementById("polyglot-panel").classList.contains("active") && PolyFlow.session.capture().root.name==="nested-scan.png"');
+        await check(`(()=>{
+            const root=PolyFlow.session.capture().root;
+            const nested=root.entries.find(entry=>entry.name==='inner.jpg')?.child;
+            return PolyCore.equal(root.original,archiveFixture) && new TextDecoder().decode(nested.entries.find(entry=>entry.name==='nested.txt').bytes)==='Text from nested JPEG';
+        })()`, 'Open workspace imports the exact detected image and its nested layers');
+        await evaluate(`PolyFlow.workflow.entry(ST3GGTransfers.artifact({text:'Keep this workspace edit',name:'unsaved.txt'}))`);
+        await click('.tabs [data-tab="analyze"]');
+        await evaluate('window.importedRoot=PolyFlow.session.capture().root;document.querySelector("#inspection-archive .work-open-workspace").click()');
+        await wait('document.getElementById("work-picker").open && document.getElementById("work-picker-body").textContent.includes("Replace the current Image + ZIP workspace")');
+        await evaluate('[...document.querySelectorAll("#work-picker-body button")].find(button=>button.textContent==="Cancel").click()');
+        await check('!document.getElementById("work-picker").open && document.getElementById("analyze-panel").classList.contains("active") && PolyFlow.session.capture().root===importedRoot && importedRoot.entries.some(entry=>entry.name==="unsaved.txt") && document.activeElement.matches("#inspection-archive .work-open-workspace")','Cancelling replacement keeps the pending workspace edit and returns to the Analyze finding');
         await evaluate(`(async()=>{
             const malformed=archiveFixture.slice();malformed[plain.length]^=1;
             await ST3GGWorkflow.loadMedia('analyze',new File([malformed],'malformed-archive.png',{type:'image/png'}));
             await state.analysisInspectionPromise;
         })()`);
-        await check('document.querySelector("#inspection-archive summary").textContent==="Appended ZIP could not be verified" && !document.querySelector("#inspection-archive .work-archive")','An unreadable ZIP stays unverified and clears the previous archive');
+        await check('document.querySelector("#inspection-archive summary").textContent==="Appended ZIP could not be verified" && !document.querySelector("#inspection-archive .work-archive, #inspection-archive .work-open-workspace")','An unreadable ZIP stays unverified and offers no workspace action');
         await evaluate(`(async()=>{const second=new File([plain],'fresh.png',{type:'image/png'});await ST3GGWorkflow.loadMedia('analyze',second);await state.analysisInspectionPromise;window.secondFile=second;})()`);
         await check('state.analysisInspection.name==="fresh.png" && !document.getElementById("metadata-tree").textContent.includes("Acme!") && !document.getElementById("inspection-archive").hasChildNodes() && document.getElementById("channel-layers-section").classList.contains("hidden")','Replacing Analyze input clears previous metadata, archives, and stale pixel views');
         await evaluate(`(async()=>{let calls=0;const original=secondFile.arrayBuffer.bind(secondFile);secondFile.arrayBuffer=()=>{calls++;return original();};await ST3GGAnalysis.structureReport(secondFile);await ST3GGAnalysis.inspect(secondFile);window.extraReads=calls;})()`);

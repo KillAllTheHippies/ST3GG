@@ -12,7 +12,8 @@
 .inspection-archive summary:hover{background:var(--bg-hover)}
 .inspection-archive summary:focus-visible{outline:2px solid var(--secondary);outline-offset:-2px}
 .inspection-archive .work-archive pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;padding:10px;background:var(--bg-card);border:1px solid var(--border);font:inherit}
-.inspection-archive .work-archive .btn{color:#cbd5db;text-transform:none;letter-spacing:0;font-size:12px;padding:8px 11px}
+.inspection-archive .work-archive .btn,.inspection-archive .work-open-workspace{color:#cbd5db;text-transform:none;letter-spacing:0;font-size:12px;padding:8px 11px}
+.inspection-archive .work-open-workspace:hover{color:var(--primary)}
 .analysis-help-link{font-size:11px;color:var(--secondary);margin-left:auto;text-transform:none;letter-spacing:0}.analysis-card-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .inspection-group summary:focus-visible,.inspection-category-count:focus-visible,.analysis-help-link:focus-visible{outline:2px solid var(--secondary);outline-offset:3px}
 @media(max-width:750px){.inspection-tree{grid-template-columns:1fr}.inspection-panel{padding:14px}.inspection-fields,.inspection-record .inspection-fields{grid-template-columns:110px minmax(0,1fr)}}
