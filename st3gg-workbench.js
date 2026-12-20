@@ -64,13 +64,21 @@
             if (value.blob.size > limit) host.append(el('p', 'Text preview is limited to the first 64 KB. Download the file to read the rest.'));
         } else if (!isArchive(value)) host.append(el('p', 'Preview unavailable for this file type.'));
         if (!isArchive(value)) return;
+        const directory = await readArchive(value.blob, signal);
+        const contents = archiveEntries(directory, signal);
+        contents.prepend(el('h3', `Archive contents · ${directory.entries.length}`));
+        host.append(contents);
+    }
+    async function readArchive(blob, signal) {
         const limits = zipLimits();
-        if (value.blob.size > limits.fileBytes) throw new Error('This archive exceeds the file size limit in Configuration.');
-        const bytes = new Uint8Array(await value.blob.arrayBuffer());
+        if (blob.size > limits.fileBytes) throw new Error('This archive exceeds the file size limit in Configuration.');
+        const bytes = new Uint8Array(await blob.arrayBuffer());
         PolyCore.check(signal);
         const { entries, commentBytes } = await PolyCore.readZip(bytes, signal, undefined, { directoryOnly: true });
+        return { entries, commentBytes, limits };
+    }
+    function archiveEntries({ entries, commentBytes, limits }, signal) {
         const contents = el('div', null, 'work-archive');
-        contents.append(el('h3', `Archive contents · ${entries.length}`));
         if (!entries.length) contents.append(el('p', 'This archive is empty.'));
         if (commentBytes.length) contents.append(el('p', 'ZIP comment · ' + new TextDecoder().decode(commentBytes)));
         for (const entry of entries) {
@@ -98,7 +106,22 @@
             });
         }
         PolyCore.check(signal);
-        host.append(contents);
+        return contents;
+    }
+    async function mountCarrierArchive(host, blob, signal) {
+        // The image signature and ZIP end record are enough to detect the appended archive.
+        const sample = new Blob([blob.slice(0, 4), blob.slice(Math.max(4, blob.size - 65557))]);
+        const bytes = new Uint8Array(await sample.arrayBuffer());
+        if (signal.aborted || !host.isConnected || !PolyCore.hasImageArchive(bytes)) return;
+        const details = el('details');
+        const heading = el('summary', 'Archive contents');
+        details.open = true;
+        details.append(heading); host.append(details);
+        await loadPreview(details, signal, async preview => {
+            const directory = await readArchive(blob, signal);
+            heading.textContent = `Archive contents · ${directory.entries.length}`;
+            preview.append(archiveEntries(directory, signal));
+        });
     }
     async function loadPreview(host, signal, draw) {
         const status = el('p', 'Loading preview…');
@@ -312,5 +335,5 @@
         dialog.addEventListener('close', () => { if (!dialog.open) clearWork(); });
         dialog.addEventListener('click', event => { if (event.target === dialog) { const r = dialog.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) close(); } });
     });
-    window.ST3GGWorkbench = Object.freeze({ open, inputButton });
+    window.ST3GGWorkbench = Object.freeze({ open, inputButton, mountCarrierArchive, releasePreviews });
 })();

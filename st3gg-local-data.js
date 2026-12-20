@@ -3,6 +3,7 @@
     'use strict';
     const S = ST3GGLocalStore, session = ST3GGSession;
     let panel, dialog, trigger, warning, body, summary, inventoryStatus, refreshing = false, rerender = false;
+    let carrierPreviews;
     const el = (tag, text, cls) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; };
     const bytes = value => value == null ? 'Unavailable' : formatSize(value);
     const size = record => new Blob([JSON.stringify(record.data || record)]).size;
@@ -85,8 +86,8 @@
         ['audio/wav', 'wav'], ['audio/mpeg', 'mp3'], ['audio/ogg', 'ogg'], ['audio/flac', 'flac'],
         ['application/zip', 'zip'], ['application/pdf', 'pdf'], ['application/json', 'json'], ['text/plain', 'txt']
     ]);
-    function assetDetails(host, references, data) {
-        const details = group('Images and files (' + references.size + ')', host);
+    function assetDetails(host, references, data, carrierSignal) {
+        const details = carrierSignal ? host : group('Images and files (' + references.size + ')', host);
         for (const [id, reference] of references) {
             const users = data.uses.get(id);
             const names = [...new Set([...reference.names, ...users.flatMap(item => [...item.names])])];
@@ -95,10 +96,12 @@
             const size = data.sizes.get(id);
             const kind = mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : 'file';
             const label = name || (size === 0 ? 'Empty file' : `Unnamed ${kind}`);
-            const row = group(`${label} · ${bytes(size)}`, details);
+            const row = carrierSignal ? host : group(`${label} · ${bytes(size)}`, details);
+            if (carrierSignal) row.append(el('p', bytes(size) + ' stored'));
             if (aliases.length) row.append(el('p', 'Also named: ' + aliases.join(', ')));
             row.append(el('p', 'Used by: ' + [...new Set(users.map(item => item.name || item.category))].join(', ')));
-            action(row, 'Download file', async () => {
+            const actions = el('div', undefined, 'local-actions'); row.append(actions);
+            action(actions, 'Download file', async () => {
                 const value = await S.get('assets', id);
                 if (!value) throw new Error('This saved file is unavailable.');
                 const blob = value.blob;
@@ -110,7 +113,7 @@
                 const extension = savedExtensions.get(type.split(';')[0]) || 'bin';
                 ST3GGTransfers.download(ST3GGTransfers.artifact({ blob: blob.slice(0, blob.size, type), name: name || `saved-file.${extension}`, source: 'Local asset' }));
             });
-            action(row, 'Preview file', async () => {
+            action(actions, 'Preview file', async () => {
                 const asset = await S.get('assets', id);
                 if (!asset) throw new Error('This saved file is unavailable.');
                 const raw = new Uint8Array(await asset.blob.arrayBuffer());
@@ -121,7 +124,26 @@
                     const reader=new FileReader();reader.onload=()=>{image.src=reader.result;row.append(image);};reader.readAsDataURL(value.blob);
                 } else {let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(raw.slice(0,8192));}catch{text='Binary file · '+bytes(raw.length);}row.append(el('pre',text,'local-file-preview'));}
             });
+            if (carrierSignal) {
+                const archive = el('div'); row.append(archive);
+                let started = false;
+                row.addEventListener('toggle', async () => {
+                    if (!row.open || !row.isConnected || started || carrierSignal.aborted) return;
+                    started = true;
+                    try {
+                        const asset = await S.get('assets', id);
+                        if (!asset) throw new Error('This saved carrier is unavailable.');
+                        await ST3GGWorkbench.mountCarrierArchive(archive, asset.blob, carrierSignal);
+                    } catch (error) {
+                        if (!carrierSignal.aborted && row.isConnected) message(error.message, true);
+                    }
+                });
+            }
         }
+    }
+    function clearCarrierPreviews() {
+        carrierPreviews?.abort();
+        ST3GGWorkbench.releasePreviews(body);
     }
     async function refresh() {
         if (!body) return;
@@ -134,6 +156,8 @@
             if (!dialog.open) return;
             const expanded = new Set([...body.querySelectorAll('details[open]')].map(n => n.querySelector('summary').textContent));
             const showProjects = !body.firstElementChild || body.firstElementChild.open;
+            clearCarrierPreviews();
+            carrierPreviews = new AbortController();
             body.replaceChildren();
             const projects = group(`Projects (${data.projects.length})`); projects.open = showProjects;
             if (!data.projects.length) projects.append(el('p', 'Your first edit will create an automatically saved workspace.'));
@@ -168,7 +192,7 @@
                 if (!data[category].length) list.append(el('p', 'No saved ' + label.toLowerCase() + '.'));
                 for (const record of data[category].sort((a, b) => b.created - a.created)) {
                     const row = group(`${record.name || label} · ${time(record.created)}`, list);
-                    assetDetails(row, data.byRecord.get(record), data);
+                    assetDetails(row, data.byRecord.get(record), data, category === 'library' ? carrierPreviews.signal : undefined);
                     if (category === 'history') action(row, 'Show prompt and result', async () => {
                         row.querySelector('pre')?.remove(); const saved = await S.unpack(record.data); row.append(el('pre', JSON.stringify({ ...saved, bytes: saved.bytes ? `[${bytes(saved.bytes.byteLength)}]` : undefined }, null, 2)));
                     });
@@ -242,6 +266,7 @@
         body = el('div'); body.id = 'local-data-inventory';
         dialog.append(header, feedback, body); document.body.append(dialog);
         dialog.addEventListener('close', () => {
+            if (!dialog.open) clearCarrierPreviews();
             trigger.setAttribute('aria-expanded', 'false');
             trigger.focus({ preventScroll: true });
         });

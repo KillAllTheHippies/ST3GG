@@ -106,6 +106,14 @@ const http = require('node:http');
         await evaluate(`await ST3GGSession.exportProject(ST3GGSession.active.id);await ST3GGSession.importProject(await window.fixtureDownload);`);
         await check('(await ST3GGLocalStore.list("history")).filter(item=>item.project===ST3GGSession.active.id).length===1', 'Project exports include associated generation history');
         await evaluate(`await PolyImageLibrary.save('library-landscape.png',PolyFlow.session.capture().root.image,'image/png');
+            const text=new TextEncoder();
+            const tree=new Uint8Array(await (await fetch('assets/polyglot/previews/tree.png')).arrayBuffer());
+            const nested=await PolyCore.writeZip([{name:'nested.txt',kind:'file',bytes:text.encode('Nested carrier text')}],tree);
+            const archive=await PolyCore.writeZip([
+                {name:'README.md',kind:'file',bytes:text.encode('Carrier archive text')},
+                {name:'tree.png',kind:'file',bytes:nested}
+            ],PolyFlow.session.capture().root.image);
+            await PolyImageLibrary.save('library-archive.png',archive,'image/png');
             const file=new File(['Named fixture'],'original.txt',{type:'text/plain'});
             ST3GGTransfers.publish('fixture.file',ST3GGTransfers.artifact({blob:file,name:'transfer-name.txt'}));await ST3GGSession.flush();`);
         await evaluate(`ST3GGImageAgent.configure({apiKey:'sk-or-storage-test'});document.getElementById('configuration-tab-btn').dispatchEvent(new CustomEvent('click',{detail:{loadModels:false}}));document.getElementById('local-data-panel').open=true;ST3GGLocalData.open();await ST3GGLocalData.refresh();`);
@@ -130,6 +138,21 @@ const http = require('node:http');
             row.parentElement.querySelector('button').click();`);
         await wait('!!window.fixtureDownload');
         await check(`const download=await window.fixtureDownload;return download.name==='original.txt' && (await download.text())==='Named fixture';`, 'Asset download uses the saved filename and preserves its bytes');
+        await evaluate(`const summaries=[...document.querySelectorAll('#local-data-inventory summary')];
+            const library=summaries.find(heading=>heading.textContent.startsWith('Carrier library (')).parentElement;
+            library.open=true;
+            window.archiveCarrier=[...library.querySelectorAll('summary')].find(heading=>heading.textContent.startsWith('library-archive.png ·')).parentElement;
+            window.plainCarrier=[...library.querySelectorAll('summary')].find(heading=>heading.textContent.startsWith('library-landscape.png ·')).parentElement;
+            archiveCarrier.open=true;plainCarrier.open=true;
+            window.assetsBeforeBrowse=(await ST3GGLocalStore.list('assets')).length;`);
+        await wait('archiveCarrier.querySelector(".work-archive")?.textContent.includes("tree.png")');
+        await check(`archiveCarrier.textContent.includes('Archive contents · 2') && archiveCarrier.querySelector('.work-archive').textContent.includes('README.md') && !plainCarrier.textContent.includes('Archive contents')`, 'Carrier library lists the saved archive files and distinguishes ordinary images');
+        await evaluate(`const members=archiveCarrier.querySelectorAll('.work-archive details');members[0].open=true;members[1].open=true;`);
+        await wait('archiveCarrier.querySelector(".work-archive pre")?.textContent==="Carrier archive text" && !!archiveCarrier.querySelector(".work-archive .work-archive details")');
+        await evaluate(`archiveCarrier.querySelector('.work-archive .work-archive details').open=true;`);
+        await wait('[...archiveCarrier.querySelectorAll("pre")].some(pre=>pre.textContent==="Nested carrier text")');
+        await check('!!archiveCarrier.querySelector(".work-archive img") && (await ST3GGLocalStore.list("assets")).length===assetsBeforeBrowse', 'Nested images and files preview without storing duplicate assets');
+        await evaluate('archiveCarrier.open=false;plainCarrier.open=false;archiveCarrier.parentElement.open=false;');
         await check(`const dialog=document.getElementById('local-data-dialog'), trigger=document.getElementById('local-save-status');
             return dialog.matches(':modal') && dialog.contains(document.getElementById('local-data-inventory')) &&
                 document.querySelectorAll('#local-data-inventory > details').length===4 &&
