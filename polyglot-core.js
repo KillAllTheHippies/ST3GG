@@ -140,7 +140,7 @@
         if (bytes.length !== raw.size || crc(bytes) !== raw.crc) throw new Error('ZIP size or CRC validation failed; original compressed bytes retained.');
         return bytes;
     }
-    async function readZip(bytes, signal, budget) {
+    async function readZip(bytes, signal, budget, { directoryOnly = false } = {}) {
         const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         const u16 = n => view.getUint16(n, true), u32 = n => view.getUint32(n, true);
         const end = zipEnd(bytes, view);
@@ -185,6 +185,7 @@
         if (pos !== end) throw new Error('ZIP directory size does not match its entries.');
         ranges.sort((a, b) => a[0] - b[0]);
         if (ranges.some((r, i) => i && r[0] < ranges[i - 1][1])) throw new Error('Overlapping ZIP entries are unsupported.');
+        if (directoryOnly) return { entries, commentBytes: bytes.slice(end + 22) };
         for (const [index, entry] of entries.entries()) {
             check(signal);
             entry.raw.packed = entry.raw.packed.slice();
