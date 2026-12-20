@@ -105,11 +105,23 @@ const http = require('node:http');
         await check('(await ST3GGLocalStore.list("history")).some(item=>item.name==="fixture")', 'Generation history persists locally');
         await evaluate(`await ST3GGSession.exportProject(ST3GGSession.active.id);await ST3GGSession.importProject(await window.fixtureDownload);`);
         await check('(await ST3GGLocalStore.list("history")).filter(item=>item.project===ST3GGSession.active.id).length===1', 'Project exports include associated generation history');
+        await evaluate(`await PolyImageLibrary.save('library-tree.png',PolyFlow.session.capture().root.image,'image/png');
+            const file=new File(['Named fixture'],'original.txt',{type:'text/plain'});
+            ST3GGTransfers.publish('fixture.file',ST3GGTransfers.artifact({blob:file,name:'transfer-name.txt'}));await ST3GGSession.flush();`);
         await evaluate(`ST3GGImageAgent.configure({apiKey:'sk-or-storage-test'});document.getElementById('configuration-tab-btn').dispatchEvent(new CustomEvent('click',{detail:{loadModels:false}}));document.getElementById('local-data-panel').open=true;ST3GGLocalData.open();await ST3GGLocalData.refresh();`);
         await evaluate('window.historyCount=(await ST3GGLocalStore.list("history")).length;');
         await wait('document.getElementById("local-data-inventory").textContent.includes("Generation history ("+historyCount+")")');
         await check('document.getElementById("local-data-inventory").textContent.includes("Generation history ("+historyCount+")")', 'Local data shows projects, files and generation records');
         await check('document.getElementById("local-data-inventory").textContent.includes("Credential stored (hidden)") && !document.getElementById("local-data-inventory").textContent.includes("sk-or-storage-test")', 'Local data hides the fork’s remembered OpenRouter credential');
+        await check(`const inventory=document.getElementById('local-data-inventory');
+            const labels=[...inventory.querySelectorAll('summary')].map(row=>row.textContent);
+            return ['notes.txt ·','library-tree.png ·','original.txt ·','Unnamed file ·'].every(name=>labels.some(label=>label.startsWith(name))) &&
+                !labels.some(label=>/^[a-f0-9]{12}…/.test(label));`, 'Inventory shows attachment and library names plus an unnamed fallback without storage IDs');
+        await evaluate(`window.fixtureDownload=null;
+            const row=[...document.querySelectorAll('#local-data-inventory summary')].find(row=>row.textContent.startsWith('original.txt ·'));
+            row.parentElement.querySelector('button').click();`);
+        await wait('!!window.fixtureDownload');
+        await check(`const download=await window.fixtureDownload;return download.name==='original.txt' && (await download.text())==='Named fixture';`, 'Asset download uses the saved filename and preserves its bytes');
         await check(`const dialog=document.getElementById('local-data-dialog'), trigger=document.getElementById('local-save-status');
             return dialog.matches(':modal') && dialog.contains(document.getElementById('local-data-inventory')) &&
                 document.querySelectorAll('#local-data-inventory > details').length===4 &&

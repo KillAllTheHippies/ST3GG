@@ -70,11 +70,23 @@
         }
         return { data: await visit(value), assets: [...assets.values()] };
     }
-    function references(data, found = new Set()) {
-        if (data && typeof data === 'object') {
-            if (typeof data.asset === 'string' && ['file','blob','buffer','typed','canvas','image'].includes(data.$type)) found.add(data.asset);
-            for (const value of Object.values(data)) references(value, found);
+    function visitAssetReferences(data, visit, name) {
+        if (!data || typeof data !== 'object') return;
+        if (typeof data.asset === 'string' && ['file', 'blob', 'buffer', 'typed', 'canvas', 'image'].includes(data.$type)) {
+            visit(data, data.$type === 'file' ? data.name : name);
+            return;
         }
+        if (data.$type === 'object' && data.values) {
+            for (const [key, value] of Object.entries(data.values)) {
+                const fileName = key === 'bytes' || key === 'blob' ? data.values.name : undefined;
+                visitAssetReferences(value, visit, fileName);
+            }
+            return;
+        }
+        for (const value of Object.values(data)) visitAssetReferences(value, visit);
+    }
+    function references(data, found = new Set()) {
+        visitAssetReferences(data, reference => found.add(reference.asset));
         return found;
     }
     async function unpack(data, load = id => get('assets', id)) {
@@ -149,5 +161,5 @@
     async function remove(name, id) {
         return transaction(stores, 'readwrite', async tx => { tx.objectStore(name).delete(id); await collect(tx); });
     }
-    window.ST3GGLocalStore = Object.freeze({ open, transaction, request, list, get, put, hash, pack, unpack, references, save, content, remove, collect, secret });
+    window.ST3GGLocalStore = Object.freeze({ open, transaction, request, list, get, put, hash, pack, unpack, references, visitAssetReferences, save, content, remove, collect, secret });
 })();

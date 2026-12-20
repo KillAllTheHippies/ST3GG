@@ -92,6 +92,16 @@
         ...Object.entries(pngChunks).map(([name,[title,text]])=>[name+' — '+title,text,name])
     ],sources:[png]};
     entries['metadata-terms']={title:'Metadata acronyms and categories',sections:Object.entries(metadataTerms).map(([id,[title,text]])=>[title,text,id]),sources:[]};
+    entries['easter-eggs'] = {
+        title: 'Easter Eggs',
+        sections: [
+            ['The nest awaits', 'Where the top of the glass meets the left edge, knock three times before the echo fades. A picture will open like a cabinet. Inside are files, and some of the pictures have cabinets of their own, with files in files in files.'],
+            ['The doll at the foot of the wall', 'Follow the left edge all the way down. One knock opens the outer doll. Inside is another picture, and inside that picture is room for a message.'],
+            ['The ghost in the opposite corner', 'Across the floor from the doll, wake the specter'],
+            ['The Hatchling', 'Something green keeps hatching. I wonder what that is.']
+        ],
+        sources: []
+    };
     function term(category,name){
         if(name!==undefined){if(category!=='png')return null;const info=pngChunks[name];return {title:info?.[0]||'Additional PNG chunk',description:info?.[1]||'A registered extension or private chunk. Inspect its fields and originating application to establish its meaning.',article:'png-chunks',section:info?name:''};}
         const info=metadataTerms[category];return info?{title:info[0],description:info[1],article:'metadata-terms',section:category}:null;

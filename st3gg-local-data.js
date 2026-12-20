@@ -49,10 +49,24 @@
     async function inventory() {
         const [projects, assets, library, history] = await Promise.all(['projects', 'assets', 'library', 'history'].map(name => S.list(name)));
         const sizes = new Map(assets.map(asset => [asset.id, asset.size])), uses = new Map();
+        const byRecord = new Map();
         for (const [category, records] of [['projects', projects], ['library', library], ['history', history]]) for (const record of records) {
-            for (const id of record.asset ? [record.asset] : S.references(record.data)) { if (!uses.has(id)) uses.set(id, []); uses.get(id).push({ category, id: record.id, name: record.name }); }
+            const references = new Map();
+            const addReference = ({ asset, mime }, name) => {
+                if (!references.has(asset)) references.set(asset, { names: new Set(), mime });
+                const reference = references.get(asset);
+                if (typeof name === 'string' && name.trim()) reference.names.add(name);
+                reference.mime ||= mime;
+            };
+            if (record.asset) addReference({ asset: record.asset, mime: record.type }, record.name);
+            else S.visitAssetReferences(record.data, addReference);
+            byRecord.set(record, references);
+            for (const [id, reference] of references) {
+                if (!uses.has(id)) uses.set(id, []);
+                uses.get(id).push({ category, id: record.id, name: record.name, ...reference });
+            }
         }
-        return { projects, assets, library, history, sizes, uses, total: assets.reduce((n, asset) => n + asset.size, 0) + [...projects, ...library, ...history].reduce((n, item) => n + size(item), 0) };
+        return { projects, assets, library, history, sizes, uses, byRecord, total: assets.reduce((n, asset) => n + asset.size, 0) + [...projects, ...library, ...history].reduce((n, item) => n + size(item), 0) };
     }
     function limits(estimate) {
         const ratio = estimate?.quota ? estimate.usage / estimate.quota : 0;
@@ -66,15 +80,41 @@
         summary.textContent = `${bytes(data.total)} of recorded content · ${estimate?.quota ? bytes(Math.max(0, estimate.quota - (estimate.usage || 0))) + ' estimated browser allowance remaining' : 'Browser allowance unavailable'} · ${protectedStorage ? 'Protected against automatic eviction' : 'Standard browser retention'}`;
         return data;
     }
-    function assetDetails(host, ids, data) {
-        const details = group('Images and files (' + ids.size + ')', host);
-        for (const id of ids) {
-            const row = group(id.slice(0, 12) + '… · ' + bytes(data.sizes.get(id)), details);
-            row.append(el('p', 'Used by: ' + (data.uses.get(id) || []).map(item => item.name || item.category).join(', ')));
-            action(row, 'Download file', async () => { const value = await S.get('assets', id); ST3GGTransfers.download(ST3GGTransfers.artifact({ blob: value.blob, name: id + '.bin', source: 'Local asset' })); });
+    const savedExtensions = new Map([
+        ['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/gif', 'gif'], ['image/webp', 'webp'],
+        ['audio/wav', 'wav'], ['audio/mpeg', 'mp3'], ['audio/ogg', 'ogg'], ['audio/flac', 'flac'],
+        ['application/zip', 'zip'], ['application/pdf', 'pdf'], ['application/json', 'json'], ['text/plain', 'txt']
+    ]);
+    function assetDetails(host, references, data) {
+        const details = group('Images and files (' + references.size + ')', host);
+        for (const [id, reference] of references) {
+            const users = data.uses.get(id);
+            const names = [...new Set([...reference.names, ...users.flatMap(item => [...item.names])])];
+            const [name, ...aliases] = names;
+            const mime = reference.mime || users.find(item => item.mime)?.mime || '';
+            const size = data.sizes.get(id);
+            const kind = mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : 'file';
+            const label = name || (size === 0 ? 'Empty file' : `Unnamed ${kind}`);
+            const row = group(`${label} · ${bytes(size)}`, details);
+            if (aliases.length) row.append(el('p', 'Also named: ' + aliases.join(', ')));
+            row.append(el('p', 'Used by: ' + [...new Set(users.map(item => item.name || item.category))].join(', ')));
+            action(row, 'Download file', async () => {
+                const value = await S.get('assets', id);
+                if (!value) throw new Error('This saved file is unavailable.');
+                const blob = value.blob;
+                let type = mime || blob.type;
+                if (!name && !savedExtensions.has(type)) {
+                    const header = await blob.slice(0, 16).arrayBuffer();
+                    type = ST3GGWorkflow.fromBytes(header, 'saved-file', 'Local data', type).blob.type;
+                }
+                const extension = savedExtensions.get(type.split(';')[0]) || 'bin';
+                ST3GGTransfers.download(ST3GGTransfers.artifact({ blob: blob.slice(0, blob.size, type), name: name || `saved-file.${extension}`, source: 'Local asset' }));
+            });
             action(row, 'Preview file', async () => {
-                const asset = await S.get('assets', id), raw = new Uint8Array(await asset.blob.arrayBuffer());
-                const value = ST3GGWorkflow.fromBytes(raw, 'saved-file', 'Local data');
+                const asset = await S.get('assets', id);
+                if (!asset) throw new Error('This saved file is unavailable.');
+                const raw = new Uint8Array(await asset.blob.arrayBuffer());
+                const value = ST3GGWorkflow.fromBytes(raw, name || 'saved-file', 'Local data', mime || asset.blob.type);
                 row.querySelector('.local-file-preview')?.remove();
                 if(value.blob.type.startsWith('image/')) {
                     const image=el('img');image.className='local-file-preview';image.alt='Saved image';
@@ -98,15 +138,16 @@
             const projects = group(`Projects (${data.projects.length})`); projects.open = showProjects;
             if (!data.projects.length) projects.append(el('p', 'Your first edit will create an automatically saved workspace.'));
             for (const record of data.projects.sort((a, b) => b.updated - a.updated)) {
-                const ids = S.references(record.data), assetSize = [...ids].reduce((n, id) => n + (data.sizes.get(id) || 0), 0);
-                const freed = [...ids].filter(id => data.uses.get(id)?.length === 1).reduce((n, id) => n + (data.sizes.get(id) || 0), size(record));
+                const references = data.byRecord.get(record), ids = [...references.keys()];
+                const assetSize = ids.reduce((n, id) => n + (data.sizes.get(id) || 0), 0);
+                const freed = ids.filter(id => data.uses.get(id)?.length === 1).reduce((n, id) => n + (data.sizes.get(id) || 0), size(record));
                 const row = group(record.name + (record.id === session.active?.id ? ' · current' : '') + ' · ' + bytes(assetSize + size(record)), projects);
                 row.append(el('p', `Saved ${time(record.updated)} · deleting frees approximately ${bytes(freed)}. Shared assets remain.`));
                 const actions = el('div', undefined, 'local-actions'); row.append(actions);
                 action(actions, 'Open project', async () => { await session.openProject(record.id); dialog.close(); });
                 action(actions, 'Export project', () => session.exportProject(record.id));
                 action(actions, 'Delete project', async () => { if (confirm(`Delete “${record.name}” from this browser? Approximately ${bytes(freed)} will be freed. Current open work stays in memory; its automatic saving will pause.`)) { await session.remove('projects', record.id); await refresh(); } }, true);
-                assetDetails(row, ids, data);
+                assetDetails(row, references, data);
                 const detail = group('Prompts, settings and drafts', row);
                 action(detail, 'Show saved details', async () => {
                     const value = await S.unpack(record.data);
@@ -126,9 +167,8 @@
                 const list = group(`${label} (${data[category].length})`);
                 if (!data[category].length) list.append(el('p', 'No saved ' + label.toLowerCase() + '.'));
                 for (const record of data[category].sort((a, b) => b.created - a.created)) {
-                    const ids = record.asset ? new Set([record.asset]) : S.references(record.data);
                     const row = group(`${record.name || label} · ${time(record.created)}`, list);
-                    assetDetails(row, ids, data);
+                    assetDetails(row, data.byRecord.get(record), data);
                     if (category === 'history') action(row, 'Show prompt and result', async () => {
                         row.querySelector('pre')?.remove(); const saved = await S.unpack(record.data); row.append(el('pre', JSON.stringify({ ...saved, bytes: saved.bytes ? `[${bytes(saved.bytes.byteLength)}]` : undefined }, null, 2)));
                     });
@@ -170,7 +210,6 @@
         input.onchange = async () => { const file = input.files[0]; input.value = ''; if (!file) return; try { await session.importProject(file); message('Project imported as a separate copy.'); } catch (error) { message(error.message); } }; panel.append(input);
         action(actions, 'Import project', () => input.click());
         action(actions, 'Protect saved data', async () => { const granted = await navigator.storage?.persist?.(); message(granted ? 'Browser protection enabled. You can still delete data yourself.' : 'The browser did not grant persistent storage. Automatic local saving remains available.'); await refresh(); });
-        action(actions, 'Refresh usage', refresh);
         action(actions, 'Clear all saved application data', async () => { if (confirm('Delete all saved projects, files, history, preferences and connection credentials for ST3GG in this browser? Automatic saving will turn off. Open work stays in memory.')) { await session.clearAll(); await refresh(); } }, true);
         panel.append(el('p', 'Saving choices affect future saves. To remove existing records, open Project Data. Browser allowance is an estimate, not guaranteed free disk space.'));
         container.prepend(panel); panel.addEventListener('toggle', () => { if (panel.open) void refresh(); });
