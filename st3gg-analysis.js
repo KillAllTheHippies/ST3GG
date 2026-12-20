@@ -95,10 +95,27 @@
         const limits = getLimits(), key = limitKey(limits);
         if (current?.file === file && current.key === key) return current.promise;
         controller?.abort();controller=new AbortController();const request=++revision;
+        const { signal } = controller;
+        const archive = $('inspection-archive');
+        ST3GGWorkbench.releasePreviews(archive);
+        archive.replaceChildren();
         const root=$('inspection-results');root.hidden=false;root.dataset.status='loading';root.dataset.file=file.name;
         $('inspection-status').textContent=`Inspecting ${file.name}…`;$('metadata-tree').replaceChildren();$('metadata-overview').replaceChildren();$('file-structure-result').textContent='Reading file structure…';$('inspection-export').disabled=true;$('inspection-issues').hidden=true;
-        const promise = result(file, bytes, controller.signal, limits); current = { file, key, promise, model: null };
-        try{const model=await promise;if(request!==revision)return model;current.model=model;render(model);state.analysisInspection=model;return model;}
+        const promise = result(file, bytes, signal, limits); current = { file, key, promise, model: null };
+        try {
+            const model = await promise;
+            if (request !== revision) return model;
+            current.model = model;
+            render(model);
+            state.analysisInspection = model;
+            if (model.appendedBytes > 0 && (model.format === 'PNG' || model.format === 'JPEG')) {
+                try { await ST3GGWorkbench.mountCarrierArchive(archive, file, signal, { containerEnd: model.endOffset }); }
+                catch (error) {
+                    if (!signal.aborted) archive.append(element('p', 'Could not read the appended ZIP: ' + error.message, 'work-error'));
+                }
+            }
+            return model;
+        }
         catch(error){if(error.name==='AbortError')return null;if(request===revision){root.dataset.status='error';$('inspection-status').textContent=`Could not inspect ${file.name}: ${error.message}`;current=null;}return null;}
     }
     async function structureReport(file) {

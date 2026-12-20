@@ -185,7 +185,7 @@
         if (pos !== end) throw new Error('ZIP directory size does not match its entries.');
         ranges.sort((a, b) => a[0] - b[0]);
         if (ranges.some((r, i) => i && r[0] < ranges[i - 1][1])) throw new Error('Overlapping ZIP entries are unsupported.');
-        if (directoryOnly) return { entries, commentBytes: bytes.slice(end + 22) };
+        if (directoryOnly) return { entries, startOffset: prefixEnd, commentBytes: bytes.slice(end + 22) };
         for (const [index, entry] of entries.entries()) {
             check(signal);
             entry.raw.packed = entry.raw.packed.slice();

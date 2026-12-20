@@ -101,6 +101,7 @@ const path = require('node:path');
         await check('state.analysisInspection.categories.xmp.records.some(r=>r.fields.Value==="Next layer task")','Compressed international text supplies parsed XMP properties');
         await check('state.analysisInspection.categories.png.records.some(r=>r.group==="zTXt" && r.text.startsWith("Inflated instructions"))','Compressed text is shown as decoded text');
         await check('state.analysisInspection.categories.hidden.records.some(r=>r.title==="ZIP" && r.fields.Evidence.includes("not verified"))','Signature matches are identified as unverified leads');
+        await check('!document.getElementById("inspection-archive").hasChildNodes()','A lone ZIP signature does not produce an archive finding');
         await check('JSON.parse(ST3GGAnalysis.report()).categories.png.records.some(r=>r.text==="Open inner.png and read README.md.") && !document.querySelector(".inspection-group[open]")','Report exports complete collected metadata while groups stay collapsed');
         await evaluate('document.getElementById("inspection-expand").click()');
         await wait('document.querySelectorAll(".inspection-record").length>10');
@@ -125,8 +126,33 @@ const path = require('node:path');
         await screenshot('12-chunk-tooltip-mobile.png');
         await evaluate('chunkSummary.blur();document.getElementById("inspection-results").scrollIntoView({block:"start"})');
         await screenshot('09-file-inspection-mobile.png');
+        await evaluate(`(async()=>{
+            const jpeg=new Uint8Array(await (await new Promise(r=>state.analyzeCanvas.toBlob(r,'image/jpeg'))).arrayBuffer());
+            const inner=await PolyCore.writeZip([{name:'nested.txt',kind:'file',bytes:textBytes('Text from nested JPEG')}],jpeg);
+            window.archiveFixture=await PolyCore.writeZip([
+                {name:'README.md',kind:'file',bytes:textBytes('Read the inner image')},
+                {name:'inner.jpg',kind:'file',bytes:inner}
+            ],plain);
+            await ST3GGWorkflow.loadMedia('analyze',new File([archiveFixture],'nested-scan.png',{type:'image/png'}));
+            await state.analysisInspectionPromise;
+        })()`);
+        await check('document.querySelector("#inspection-archive summary").textContent==="Image + ZIP detected · 2 entries" && document.querySelectorAll("#inspection-archive .work-archive details").length===2','Analyze confirms a readable appended ZIP and lists its entries');
+        await evaluate(`document.querySelectorAll('#inspection-archive .work-archive details').forEach(item=>{item.open=true;});`);
+        await wait('!!document.querySelector("#inspection-archive .work-archive .work-archive summary")');
+        await evaluate(`document.querySelector('#inspection-archive .work-archive .work-archive details').open=true;`);
+        await wait('[...document.querySelectorAll("#inspection-archive pre")].some(pre=>pre.textContent==="Text from nested JPEG")');
+        await check('document.querySelector("#inspection-archive img").alt==="inner.jpg" && document.querySelector("#inspection-archive").textContent.includes("Read the inner image") && document.getElementById("inspection-archive").scrollWidth<=document.getElementById("inspection-archive").clientWidth','Analyze previews a nested image and its file inline at mobile width');
+        await check('getComputedStyle(document.querySelector("#inspection-archive .work-archive button")).color==="rgb(203, 213, 219)"','Archive download buttons use the same visible text color as other inspection actions');
+        await evaluate('document.querySelector("#inspection-archive").scrollIntoView({block:"start"})');
+        await screenshot('13-analyze-nested-archive.png');
+        await evaluate(`(async()=>{
+            const malformed=archiveFixture.slice();malformed[plain.length]^=1;
+            await ST3GGWorkflow.loadMedia('analyze',new File([malformed],'malformed-archive.png',{type:'image/png'}));
+            await state.analysisInspectionPromise;
+        })()`);
+        await check('document.querySelector("#inspection-archive summary").textContent==="Appended ZIP could not be verified" && !document.querySelector("#inspection-archive .work-archive")','An unreadable ZIP stays unverified and clears the previous archive');
         await evaluate(`(async()=>{const second=new File([plain],'fresh.png',{type:'image/png'});await ST3GGWorkflow.loadMedia('analyze',second);await state.analysisInspectionPromise;window.secondFile=second;})()`);
-        await check('state.analysisInspection.name==="fresh.png" && !document.getElementById("metadata-tree").textContent.includes("Acme!") && document.getElementById("channel-layers-section").classList.contains("hidden")','Replacing Analyze input clears previous metadata and stale pixel views');
+        await check('state.analysisInspection.name==="fresh.png" && !document.getElementById("metadata-tree").textContent.includes("Acme!") && !document.getElementById("inspection-archive").hasChildNodes() && document.getElementById("channel-layers-section").classList.contains("hidden")','Replacing Analyze input clears previous metadata, archives, and stale pixel views');
         await evaluate(`(async()=>{let calls=0;const original=secondFile.arrayBuffer.bind(secondFile);secondFile.arrayBuffer=()=>{calls++;return original();};await ST3GGAnalysis.structureReport(secondFile);await ST3GGAnalysis.inspect(secondFile);window.extraReads=calls;})()`);
         await check('extraReads===0','Repeated reports and inspection reuse the same file scan');
         await evaluate(`(async()=>{const bad=fixture.slice();bad[bad.length-1]^=1;window.badModel=await ST3GGInspection.scan(bad);window.cutModel=await ST3GGInspection.scan(plain.subarray(0,plain.length-8));})()`);

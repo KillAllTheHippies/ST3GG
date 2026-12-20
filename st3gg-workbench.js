@@ -74,8 +74,8 @@
         if (blob.size > limits.fileBytes) throw new Error('This archive exceeds the file size limit in Configuration.');
         const bytes = new Uint8Array(await blob.arrayBuffer());
         PolyCore.check(signal);
-        const { entries, commentBytes } = await PolyCore.readZip(bytes, signal, undefined, { directoryOnly: true });
-        return { entries, commentBytes, limits };
+        const directory = await PolyCore.readZip(bytes, signal, undefined, { directoryOnly: true });
+        return { ...directory, limits };
     }
     function archiveEntries({ entries, commentBytes, limits }, signal) {
         const contents = el('div', null, 'work-archive');
@@ -108,19 +108,27 @@
         PolyCore.check(signal);
         return contents;
     }
-    async function mountCarrierArchive(host, blob, signal) {
+    async function mountCarrierArchive(host, blob, signal, { containerEnd } = {}) {
         // The image signature and ZIP end record are enough to detect the appended archive.
         const sample = new Blob([blob.slice(0, 4), blob.slice(Math.max(4, blob.size - 65557))]);
         const bytes = new Uint8Array(await sample.arrayBuffer());
         if (signal.aborted || !host.isConnected || !PolyCore.hasImageArchive(bytes)) return;
+        const fromScan = containerEnd !== undefined;
         const details = el('details');
-        const heading = el('summary', 'Archive contents');
+        const heading = el('summary', fromScan ? 'Checking appended ZIP' : 'Archive contents');
         details.open = true;
         details.append(heading); host.append(details);
         await loadPreview(details, signal, async preview => {
-            const directory = await readArchive(blob, signal);
-            heading.textContent = `Archive contents · ${directory.entries.length}`;
-            preview.append(archiveEntries(directory, signal));
+            try {
+                const directory = await readArchive(blob, signal);
+                if (fromScan && directory.startOffset < containerEnd) throw new Error('The ZIP directory points inside the image container.');
+                const count = directory.entries.length;
+                heading.textContent = fromScan ? `Image + ZIP detected · ${count} ${count === 1 ? 'entry' : 'entries'}` : `Archive contents · ${count}`;
+                preview.append(archiveEntries(directory, signal));
+            } catch (error) {
+                if (!signal.aborted && fromScan) heading.textContent = 'Appended ZIP could not be verified';
+                throw error;
+            }
         });
     }
     async function loadPreview(host, signal, draw) {
