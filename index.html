@@ -649,11 +649,10 @@
             width: 16px;
             height: 16px;
             z-index: 99999;
-            cursor: pointer;
         }
 
         .matryoshka-trigger { bottom: 0; left: 0; --corner-accent: var(--accent); }
-        .polyglot-trigger { top: 0; left: 0; --corner-accent: var(--primary); }
+        .polyglot-trigger { top: 0; left: 0; --corner-accent: var(--warning); }
         .specter-trigger { bottom: 0; right: 0; --corner-accent: var(--error); }
 
         .corner-trigger::before,
@@ -674,17 +673,22 @@
             translate: -50% -50%;
             background: currentColor;
             box-shadow: 0 0 8px 2px currentColor, 0 0 23px 4px currentColor;
-            opacity: var(--corner-proximity, 0);
-            transition: opacity 140ms ease-out;
+            opacity: 0;
         }
 
         .corner-trigger[data-near]::before {
-            animation: corner-shimmer 1.15s ease-in-out infinite alternate;
+            animation: corner-hover-glow 6s ease-in both,
+                       corner-shimmer 1.15s ease-in-out infinite alternate;
+        }
+
+        @keyframes corner-hover-glow {
+            from { opacity: calc(var(--corner-proximity, 0) * .075); }
+            to { opacity: calc(var(--corner-proximity, 0) * .4); }
         }
 
         @keyframes corner-shimmer {
-            from { scale: .8; filter: brightness(.9); }
-            to { scale: 1.5; filter: brightness(1.7); }
+            from { scale: .88; filter: brightness(.95); }
+            to { scale: 1.18; filter: brightness(1.22); }
         }
 
         .corner-nimbus {
@@ -712,7 +716,7 @@
         }
 
         @keyframes corner-particle {
-            from { opacity: 1; transform: translate(-50%, -50%); }
+            from { opacity: var(--particle-opacity, 1); transform: translate(-50%, -50%); }
             to { opacity: 0; transform: translate(var(--particle-x), var(--particle-y)) scale(.2); }
         }
 
@@ -755,8 +759,7 @@
         }
 
         @media (prefers-reduced-motion: reduce) {
-            .corner-trigger::before { transition: none; }
-            .corner-trigger[data-near]::before { animation: none; }
+            .corner-trigger[data-near]::before { animation-name: corner-hover-glow; }
             .corner-nimbus { animation-name: corner-fade; }
             .corner-particle { visibility: hidden; }
 
@@ -10214,15 +10217,15 @@
             }
         }
 
-        function pulseUnlock(origin, clickCount, reducedMotion) {
+        function pulseUnlock(origin, intensity, reducedMotion) {
             const nimbus = document.createElement('span');
             nimbus.className = 'corner-nimbus';
-            nimbus.style.setProperty('--nimbus-size', `${[32, 54, 116][clickCount - 1]}px`);
-            nimbus.style.setProperty('--nimbus-opacity', [.42, .65, .95][clickCount - 1]);
+            nimbus.style.setProperty('--nimbus-size', `${[18, 32, 54, 116][intensity]}px`);
+            nimbus.style.setProperty('--nimbus-opacity', [.22, .42, .65, .95][intensity]);
             const effects = [nimbus];
 
             if (!reducedMotion) {
-                const particleCount = [4, 8, 20][clickCount - 1];
+                const particleCount = [3, 4, 8, 20][intensity];
                 const isCorner = origin.classList.contains('corner-trigger');
                 const angleRange = isCorner ? Math.PI / 2 : 2 * Math.PI;
                 const directionX = origin.id === 'specter-trigger' ? -1 : 1;
@@ -10230,12 +10233,13 @@
                 for (let i = 0; i < particleCount; i++) {
                     const particle = document.createElement('span');
                     const angle = ((i + Math.random()) / particleCount) * angleRange;
-                    const distance = (12 + clickCount * 8) * (0.65 + Math.random() * 0.9);
+                    const distance = (12 + intensity * 8) * (0.65 + Math.random() * 0.9);
                     particle.className = 'corner-particle';
                     particle.style.setProperty('--particle-x', `${directionX * Math.cos(angle) * distance}px`);
                     particle.style.setProperty('--particle-y', `${directionY * Math.sin(angle) * distance}px`);
-                    particle.style.setProperty('--particle-size', `${1 + Math.random() * clickCount}px`);
-                    particle.style.setProperty('--particle-duration', `${280 + clickCount * 80 + Math.random() * 160}ms`);
+                    particle.style.setProperty('--particle-size', `${1 + Math.random() * intensity}px`);
+                    particle.style.setProperty('--particle-duration', `${280 + intensity * 80 + Math.random() * 160}ms`);
+                    if (intensity === 0) particle.style.setProperty('--particle-opacity', .55);
                     effects.push(particle);
                 }
             }
@@ -10389,6 +10393,9 @@
                 let clickCount = 0;
                 let timer;
                 let flying = false;
+                trigger.addEventListener('pointerenter', event => {
+                    if (event.pointerType !== 'touch') pulseUnlock(trigger, 0, reducedMotion.matches);
+                });
                 trigger.addEventListener('click', event => {
                     event.stopPropagation();
                     if (flying) return;

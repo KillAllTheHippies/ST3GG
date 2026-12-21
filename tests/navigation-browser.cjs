@@ -74,16 +74,40 @@ const path = require('node:path');
         await check('document.getElementById("encode-text").value==="Keep this draft"','Visiting Knowledgebase preserves another tool’s draft');
         await cdp('Input.dispatchMouseEvent', {type:'mouseMoved',x:52,y:1065});
         await wait('document.getElementById("matryoshka-trigger").hasAttribute("data-near")');
-        await check('getComputedStyle(document.getElementById("matryoshka-trigger"),"::before").animationName === "corner-shimmer" && document.querySelectorAll(".corner-trigger[data-near]").length === 1', 'A nearby cursor shimmers only its corner');
+        await check('[...document.querySelectorAll(".corner-trigger")].every(trigger => getComputedStyle(trigger).cursor === getComputedStyle(trigger.parentElement).cursor)', 'Corner hitboxes preserve the normal cursor');
+        await check(`(() => {
+            const trigger = document.getElementById('matryoshka-trigger');
+            const glow = trigger.getAnimations({subtree:true}).find(animation => animation.animationName === 'corner-hover-glow');
+            if (!glow || !getComputedStyle(trigger,'::before').animationName.includes('corner-shimmer') ||
+                document.querySelectorAll('.corner-trigger[data-near]').length !== 1) return false;
+            glow.pause();
+            const opacityAt = time => {
+                glow.currentTime = time;
+                return Number(getComputedStyle(trigger,'::before').opacity);
+            };
+            const initial = opacityAt(0);
+            const early = opacityAt(750);
+            const midway = opacityAt(3000);
+            const settled = opacityAt(6000);
+            const proximity = Number(trigger.style.getPropertyValue('--corner-proximity'));
+            return initial > proximity * .06 && initial < proximity * .09 &&
+                early > initial && early < proximity * .12 &&
+                midway > early && settled > initial * 4 && settled <= .4;
+        })()`, 'The nearby corner starts faint and brightens gradually over six seconds');
+        await check('!document.querySelector(".corner-particle")', 'Proximity alone produces no particles');
+        await cdp('Input.dispatchMouseEvent', {type:'mouseMoved',x:8,y:1082});
+        await check('document.querySelectorAll("#matryoshka-trigger .corner-particle").length === 3 && !state.matryoshkaMode', 'Entering the hitbox scatters a small pulse without unlocking it');
+        await cdp('Input.dispatchMouseEvent', {type:'mouseMoved',x:9,y:1083});
+        await check('document.querySelectorAll("#matryoshka-trigger .corner-particle").length <= 3', 'Moving within the hitbox does not repeat the pulse');
         await cdp('Input.dispatchMouseEvent', {type:'mouseMoved',x:300,y:700});
-        await wait('!document.querySelector(".corner-trigger[data-near]")');
+        await wait('!document.querySelector(".corner-trigger[data-near],.corner-nimbus,.corner-particle")');
 
         await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
         await cdp('Input.dispatchMouseEvent', {type:'mouseMoved',x:52,y:1065});
         await check(`(() => {
             const trigger = document.getElementById('matryoshka-trigger');
             trigger.click();
-            return !state.matryoshkaMode && getComputedStyle(trigger,'::before').animationName === 'none' &&
+            return !state.matryoshkaMode && getComputedStyle(trigger,'::before').animationName === 'corner-hover-glow' &&
                 getComputedStyle(trigger.lastElementChild).animationName === 'corner-fade' && !trigger.querySelector('.corner-particle');
         })()`, 'Reduced motion uses a stationary glow and fade without particles');
         await evaluate('activateTextLab()');
