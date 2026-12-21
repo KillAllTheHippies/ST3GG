@@ -5918,13 +5918,10 @@
                                 if (decoded && decoded.length > 0) {
                                     extractedText = new TextDecoder('utf-8', { fatal: false }).decode(decoded);
 
-                                    // Also create a downloadable artifact
-                                    const blob = new Blob([decoded]);
-                                    const url = URL.createObjectURL(blob);
                                     autoExtracted = {
                                         text: extractedText.slice(0, 500),
                                         size: decoded.length,
-                                        downloadUrl: url,
+                                        bytes: decoded,
                                         channelStr,
                                         bits: header.bitsPerChannel,
                                         originalLength: header.originalLength
@@ -20225,9 +20222,7 @@ USE YOUR INTELLIGENCE AS AN LLM:
         async function loadAudioForAnalyze(file, prepared) {
             try {
                 notify('Loading audio...', 'info');
-                const audioCtx = getAudioContext();
-                const arrayBuffer = await file.arrayBuffer();
-                const audioBuffer = prepared || await audioCtx.decodeAudioData(arrayBuffer);
+                const audioBuffer = prepared || await getAudioContext().decodeAudioData(await file.arrayBuffer());
 
                 state.analyzeAudioBuffer = audioBuffer;
 

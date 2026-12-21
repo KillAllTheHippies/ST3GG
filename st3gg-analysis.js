@@ -47,8 +47,11 @@
         }
         return section;
     }
-    function render(model) {
+    function releaseRecordPreviews() {
         for(const url of urls)URL.revokeObjectURL(url);urls.length=0;
+    }
+    function render(model) {
+        releaseRecordPreviews();
         const root=$('inspection-results');root.hidden=false;root.dataset.status='complete';root.dataset.file=model.name;
         $('inspection-status').textContent=`${model.name} · ${model.format} · ${formatSize(model.size)}`;
         if (model.partial) $('inspection-status').textContent += ' · Partial inspection';
@@ -91,16 +94,35 @@
         promise.catch(() => { if (cache.get(file) === record) cache.delete(file); });
         return promise;
     }
-    async function inspect(file,bytes) {
-        const limits = getLimits(), key = limitKey(limits);
-        if (current?.file === file && current.key === key) return current.promise;
-        controller?.abort();controller=new AbortController();const request=++revision;
-        const { signal } = controller;
+    function reset() {
+        revision++;
+        if (current && !current.model && cache.get(current.file)?.promise === current.promise) cache.delete(current.file);
+        controller?.abort();
+        controller = null;
+        current = null;
+        state.analysisInspection = null;
+        state.analysisInspectionPromise = null;
+        releaseRecordPreviews();
         const archive = $('inspection-archive');
         ST3GGWorkbench.releasePreviews(archive);
         archive.replaceChildren();
+        const root = $('inspection-results');
+        root.hidden = true;
+        delete root.dataset.status;
+        delete root.dataset.file;
+        for (const id of ['inspection-status', 'metadata-tree', 'metadata-overview', 'file-structure-result', 'inspection-issues']) $(id).replaceChildren();
+        $('inspection-export').disabled = true;
+        $('inspection-issues').hidden = true;
+    }
+    async function inspect(file,bytes) {
+        const limits = getLimits(), key = limitKey(limits);
+        if (current?.file === file && current.key === key) return current.promise;
+        reset();
+        controller = new AbortController();
+        const request = revision, { signal } = controller, archive = $('inspection-archive');
         const root=$('inspection-results');root.hidden=false;root.dataset.status='loading';root.dataset.file=file.name;
-        $('inspection-status').textContent=`Inspecting ${file.name}…`;$('metadata-tree').replaceChildren();$('metadata-overview').replaceChildren();$('file-structure-result').textContent='Reading file structure…';$('inspection-export').disabled=true;$('inspection-issues').hidden=true;
+        $('inspection-status').textContent=`Inspecting ${file.name}…`;
+        $('file-structure-result').textContent='Reading file structure…';
         const promise = result(file, bytes, signal, limits); current = { file, key, promise, model: null };
         try {
             const model = await promise;
@@ -128,5 +150,5 @@
         $('inspection-expand').onclick=()=>{for(const group of $('metadata-tree').querySelectorAll('.inspection-group'))group.open=true;};
         $('inspection-collapse').onclick=()=>{for(const group of $('metadata-tree').querySelectorAll('.inspection-group'))group.open=false;};
     });
-    window.ST3GGAnalysis=Object.freeze({inspect,structureReport,report,exportReport});
+    window.ST3GGAnalysis=Object.freeze({inspect,reset,structureReport,report,exportReport});
 })();

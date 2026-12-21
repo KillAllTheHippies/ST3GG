@@ -24,6 +24,14 @@
         $(id).src = result.url; $(id).classList.remove('hidden');
         if (info) $(info).textContent = `${value.name} | ${result.img.width}×${result.img.height}`;
     }
+    function revealFileType(value, bytes) {
+        const header = String.fromCharCode(...bytes.subarray(0, 5));
+        if (header.startsWith('%PDF-')) return 'PDF';
+        if (header.startsWith('PK\x03\x04') || header.startsWith('PK\x05\x06') || header.startsWith('PK\x07\x08')) return 'ZIP';
+        if (image(value)) return value.blob.type.split('/')[1].toUpperCase();
+        const extension = value.name.match(/\.([^.]+)$/)?.[1];
+        return extension?.toUpperCase() || 'UNKNOWN';
+    }
     function port({ panel, role, focus, upload, ...input }) {
         const definition = {
             group: groups[panel], available: () => visible(panel), ...input,
@@ -92,10 +100,11 @@
         label: 'Agent · reveal this file', accepts: () => true, occupied: () => !!state.aiAgentFileBytes,
         receive: async value => {
             const bytes = new Uint8Array(await value.blob.arrayBuffer());
-            const result = image(value) ? await readImage(value) : null;
+            const type = revealFileType(value, bytes);
+            const result = image(value) && type !== 'PDF' && type !== 'ZIP' ? await readImage(value) : null;
             setAgentMode('analyze'); state.aiAgentFileBytes = bytes;
-            state.aiAgentFileType = image(value) ? (value.blob.type === 'image/jpeg' ? 'JPEG' : value.blob.type.split('/')[1].toUpperCase()) : value.name.split('.').pop().toUpperCase();
-            state.aiAgentJpegData = value.blob.type === 'image/jpeg' ? bytes : null;
+            state.aiAgentFileType = type;
+            state.aiAgentJpegData = result && type === 'JPEG' ? bytes : null;
             state.aiAgentCanvas = result?.canvas || null; state.aiAgentRevealCanvas = result?.canvas || null; state.aiAgentImage = result?.img || null;
             if (result) preview('aiagent-reveal-preview', result, value, 'aiagent-reveal-info');
             else { $('aiagent-reveal-preview').classList.add('hidden'); $('aiagent-reveal-info').textContent = `${value.name} · ${formatSize(bytes.length)}`; }

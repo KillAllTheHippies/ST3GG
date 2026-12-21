@@ -16,7 +16,8 @@
     }
     function fields() {
         return [...document.querySelectorAll('.panel input[id], .panel select[id], .panel textarea[id]')].filter(el =>
-            !el.closest('#local-data-panel, #polyglot-panel') && !['file', 'button', 'submit', 'hidden'].includes(el.type) && !/api.?key|token|key-toggle/i.test(el.id) && (settings.rememberPasswords || !(el.type === 'password' || /password/i.test(el.id))));
+            !el.closest('#local-data-panel, #polyglot-panel') && !el.id.startsWith('processing-limit-') &&
+            !['file', 'button', 'submit', 'hidden'].includes(el.type) && !/api.?key|token|key-toggle/i.test(el.id) && (settings.rememberPasswords || !(el.type === 'password' || /password/i.test(el.id))));
     }
     function formValues() {
         return Object.fromEntries(fields().filter(el => /output|result/.test(el.id) ? settings.outputs : settings.inputs).map(el => [el.id, ['checkbox', 'radio'].includes(el.type) ? el.checked : el.value]));
@@ -66,6 +67,7 @@
             ST3GGImageAgent.cancel();
             try { state.audioSource?.stop?.(); } catch { /* Playback may already have stopped. */ }
             for (const key of Object.keys(state)) delete state[key]; Object.assign(state, structuredClone(initialState), saved.state);
+            ST3GGWorkflow.resetAnalysis();
             state.aiAgentRunning = false; state.aiAgentAborted = true; state.audioIsPlaying = false;
             for (const el of fields()) {
                 const value = saved.fields[el.id] ?? initialFields.get(el.id);

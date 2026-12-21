@@ -6,7 +6,7 @@
     let presetOpen = false, presetQuery = '', presetGroup = 'All', previewPreset = '', zoom = 1, help = null, runTouched = false;
     let activeFile = null, activeStep = null, activeComment = null, templateId = 'layer-notes', templateTargets = new Set(), lastOutput = null, knownRoot = null;
     let objectURLs = [], canvasController = null, canvasCamera = {x:0,y:0,zoom:1,fit:true}, rootBaseline = 0;
-    const expandedContents = new Set();
+    const expandedContents = new Set(), layerDetections = new WeakMap();
     const contentDisclosure = new Map();
     let autoFit=true, imageDialogLayer=null, refreshSavedCarriers, runPlanner, syncRunPlanner;
     const expanded = new Set(), fileDrafts = new WeakMap(), newFileDrafts = new Map(), templateDrafts = new Map(), instructionErrors = new Map();
@@ -316,9 +316,7 @@
         } finally { URL.revokeObjectURL(url); }
     }
     function clearDetection(node) {
-        const results=Array.isArray(node.detection)?node.detection:[];
-        for(const result of results)if(result.autoExtracted?.downloadUrl)URL.revokeObjectURL(result.autoExtracted.downloadUrl);
-        delete node.detection;
+        layerDetections.delete(node);
     }
     function drawImageGallery(parent,node,close){
         const library = PolyImageLibrary;
@@ -900,9 +898,16 @@
     }
     function drawDecode(parent,node) {
         if(!node.decodeSettings)node.decodeSettings=P.create('LSB');const step=node.decodeSettings;
-        button(parent,'Scan this image for payloads',()=>api.busy(async signal=>{if(!node.image)throw new Error('Choose an image for this layer first.');const result=await smartScan(await api.canvasOf(node.image));if(signal.aborted){for(const item of result)if(item.autoExtracted?.downloadUrl)URL.revokeObjectURL(item.autoExtracted.downloadUrl);}C.check(signal);clearDetection(node);node.detection=result;render();}));
+        button(parent,'Scan this image for payloads',()=>api.busy(async signal=>{
+            if(!node.image)throw new Error('Choose an image for this layer first.');
+            const result=await smartScan(await api.canvasOf(node.image));
+            C.check(signal);
+            layerDetections.set(node,result);
+            render();
+        }));
         note(parent,'Scans LSB settings, DCT and chroma. Choose a method below to try other encodings.');
-        if(node.detection)drawDetection(parent,node);
+        const detection = layerDetections.get(node);
+        if(detection)drawDetection(parent,node,detection);
         disclosure(parent,'Decode with specific settings',`manual-decode-${node.id}`,body=>{
             field(body,'Technique',step.method,v=>{step.method=v;step.options={};render();},{choices:Object.entries(PolyWorkspace.methods).filter(([k])=>k!=='none').map(([k,v])=>[k,v.title])});
             drawOptions(body,step,()=>{},'Expert');
@@ -914,7 +919,7 @@
         if(!Array.isArray(results))return [];
         const findings=results.map(result=>{
             const channels=(result.headerConfig?.channels?.map(c=>'RGBA'[c]).join('')||String(result.channels||'').replace(/,/g,'')),bits=result.headerConfig?.bits||result.bits;
-            const recovered=!!result.autoExtracted?.downloadUrl,header=!!result.hasHeader&&!result.isDCT&&!result.isChroma;
+            const recovered=!!result.autoExtracted?.bytes?.length,header=!!result.hasHeader&&!result.isDCT&&!result.isChroma;
             const label=recovered?'Decoded ST3GG payload':header?'ST3GG header found':result.isDCT?'DCT decoder returned data':result.isChroma?'Chroma decoder returned data':result.hasFileMagic?`Possible ${result.fileFormat||'file'} data`:'Possible text match';
             const preview=String(result.autoExtracted?.text||result.preview||'').slice(0,180);
             const readable=preview&&!/[\ufffd\x00-\x08\x0e-\x1f]/.test(preview);
@@ -923,8 +928,8 @@
         const seen=new Set();
         return findings.filter(f=>{const method=f.result.isDCT?'DCT':f.result.isChroma?'CHROMA':'LSB',key=`${method}:${f.channels}:${f.bits}`;if(seen.has(key))return false;seen.add(key);return true;});
     }
-    function drawDetection(parent,node) {
-        const findings=scanFindings(node.detection),recovered=findings.filter(f=>f.recovered).length;
+    function drawDetection(parent,node,detection) {
+        const findings=scanFindings(detection),recovered=findings.filter(f=>f.recovered).length;
         const output=el('section',null,'nw-detection');parent.append(output);
         output.append(el('h4',recovered?`${recovered} ${recovered===1?'payload':'payloads'} decoded`:findings.length?'Possible payload matches':'No matches found'));
         if(!recovered)note(output,findings.length?'Use a candidate’s settings to decode and inspect its contents.':'Try a specific technique and its settings below.');
@@ -932,7 +937,7 @@
             const card=el('article',null,'nw-scan-match');host.append(card);card.append(el('strong',f.label));
             note(card,f.result.isDCT?'DCT':f.result.isChroma?'Chroma':`${f.channels} channels, ${f.bits} ${f.bits===1?'bit':'bits'} per channel`);
             if(f.preview)note(card,f.preview,'nw-scan-preview');
-            if(f.recovered){const a=el('a','Download decoded payload','nw-scan-download');a.href=f.result.autoExtracted.downloadUrl;a.download=node.name+'.payload.bin';card.append(a);}
+            if(f.recovered)button(card,'Download decoded payload',()=>api.download(f.result.autoExtracted.bytes,node.name+'.payload.bin'),'nw-scan-download');
             const method=f.result.isDCT?'DCT':f.result.isChroma?'CHROMA':'LSB';
             if(method!=='LSB'||/^[RGB]+$/.test(f.channels))button(card,'Use these decoding settings',()=>{node.decodeSettings=P.create(method);if(method==='LSB')Object.assign(node.decodeSettings.options,{channels:f.channels,bits:String(f.bits)});expanded.add(`manual-decode-${node.id}`);render();});
             disclosure(card,'Match details',`scan-${node.id}-${f.result.name}-${f.bits}`,body=>{
@@ -1215,6 +1220,7 @@
                 if(!saved?.root || !Array.isArray(saved.root.entries))throw new Error('Invalid layer project.');
                 api.cancel();busy=false;progress='';error='';
                 api.replaceRoot(saved.root);root=saved.root;knownRoot=root;
+                for (const node of nodes()) delete node.detection;
                 // Reserve recovered numeric IDs before the next newly created layer.
                 C.reserveIds(Math.max(...nodes().map(n=>Number(n.id)||0)));
                 selected=saved.selected;Object.assign(config,saved.config);templates.splice(0,templates.length,...saved.templates);

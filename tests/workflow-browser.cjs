@@ -231,8 +231,13 @@ const path = require('node:path');
         await check('document.getElementById("encode-text").value === ST3GGTransfers.sources().find(x=>x.value.kind === "text").value.text && document.activeElement.id === "encode-text"', 'Shared picker replacement fills and focuses the selected input');
         await evaluate('ST3GGTransfers.transfer(sharedImage,"aiagent.reveal",{replace:true})');
         await check('state.aiAgentMode === "analyze" && !!state.aiAgentRevealCanvas && !!state.aiAgentFileBytes && !state.aiAgentRunning', 'Agent Reveal receives exact media without starting an AI request');
-        await evaluate('ST3GGTransfers.transfer(ST3GGTransfers.artifact({blob:new Blob(["%PDF-1.0 test"],{type:"application/pdf"}),name:"sample.pdf",source:"Test"}),"aiagent.reveal",{replace:true})');
-        await check('state.aiAgentFileType === "PDF" && !state.aiAgentRevealCanvas && state.aiAgentFileBytes.length > 0', 'Agent accepts non-image files and clears the old image preview');
+        await evaluate('ST3GGTransfers.transfer(ST3GGTransfers.artifact({blob:new Blob(["%PDF-1.0 test"],{type:"application/octet-stream"}),name:"sample",source:"Test"}),"aiagent.reveal",{replace:true})');
+        await check('state.aiAgentFileType === "PDF" && !state.aiAgentRevealCanvas && state.aiAgentFileBytes.length > 0', 'Agent recognizes an extensionless PDF and clears the old image preview');
+        await evaluate(`
+            PolyCore.writeZip([{name:'notes.txt',bytes:new TextEncoder().encode('Fixture')}]).then(bytes =>
+                ST3GGInputPorts.loadInput('aiagent-reveal-input', new File([bytes], 'renamed.pdf', {type:'application/pdf'})))
+        `);
+        await check('state.aiAgentFileType === "ZIP" && document.getElementById("checklist-info-text").textContent.endsWith("for ZIP")', 'Agent Reveal upload uses the ZIP signature instead of the filename or MIME type');
         await evaluate('ST3GGTransfers.transfer(sharedImage,"aiagent.carrier",{replace:true})');
         await check('state.aiAgentMode === "encode" && !!state.aiAgentConcealCanvas && !state.aiAgentRunning', 'Agent Conceal carrier uses the shared image input');
         await evaluate('displayArtifact({id:"test-artifact",format:"TEXT",data:new TextEncoder().encode("Agent handoff"),size:13,method:"Test",preview:"Agent handoff"}); displayArtifact({id:"test-artifact-2",format:"TEXT",data:new TextEncoder().encode("Second artifact"),size:15,method:"Test",preview:"Second artifact"})');

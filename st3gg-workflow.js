@@ -23,6 +23,11 @@
         for (const id of ['decode-result-content', 'quick-decode-content', 'scan-results-content', 'matryoshka-results-content']) $(id).replaceChildren();
         $('quick-decode-content').style.removeProperty('color');
     }
+
+    function resetAnalysis() {
+        loading.delete('analyze');
+        ST3GGAnalysis.reset();
+    }
     const isImage = value => value.blob.type.startsWith('image/');
     function fromBytes(data, name = 'output.bin', source = 'Result', type = '') {
         const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data);
@@ -82,6 +87,7 @@
             } else if (panel === 'encode') await loadAudioCarrier(file, prepared);
             else await loadAudioForAnalyze(file, prepared);
             if (panel === 'analyze') {
+                if (loading.get(panel) !== request) throw new Error('A newer file or project was selected. This audio was not applied.');
                 state.analyzeCanvas = null; state.analyzeFile = file; state.currentFile = file;
                 $('channel-layers-section').classList.add('hidden');
                 state.analysisInspectionPromise = ST3GGAnalysis.inspect(file);
@@ -254,5 +260,5 @@
         const value = recordBytes('agent.' + artifact.id, artifact.data, artifact.filename || `artifact_${artifact.id}.${ext}`, 'Agent artifact');
         const actions = document.createElement('div'); actions.className = 'result-actions'; host.append(actions); T.mount(actions, () => value);
     }
-    window.ST3GGWorkflow = Object.freeze({ loadMedia, decodeInputRevision: () => decodeRevision, encodedArtifact, fromBytes, fromFile, recordBytes, recordEncoded, outputCanvas, restoreResults, attachArtifact, reveal, textArtifact });
+    window.ST3GGWorkflow = Object.freeze({ loadMedia, resetAnalysis, decodeInputRevision: () => decodeRevision, encodedArtifact, fromBytes, fromFile, recordBytes, recordEncoded, outputCanvas, restoreResults, attachArtifact, reveal, textArtifact });
 })();

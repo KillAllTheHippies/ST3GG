@@ -275,6 +275,10 @@ const http = require('node:http');
             run.root.entries.push({name:'project-a-only.txt',kind:'file',bytes:new Uint8Array([42])});
             const canvas = document.createElement('canvas');
             canvas.width = canvas.height = 5;
+            run.root.image = new Uint8Array(await (await new Promise(resolve => canvas.toBlob(resolve))).arrayBuffer());
+            const archive = await PolyCore.writeZip([{name:'analysis-a.txt',bytes:new Uint8Array([42])}], run.root.image);
+            await ST3GGWorkflow.loadMedia('analyze', new File([archive], 'analysis-a.png', {type:'image/png'}));
+            await state.analysisInspectionPromise;
             state.encodedResult = canvas;
             state.workflowResultKind = 'image';
             await ST3GGWorkflow.recordEncoded();
@@ -284,6 +288,15 @@ const http = require('node:http');
             await ST3GGWorkflow.outputCanvas('specter.encoded', canvas, 'project-a.png', 'SPECTER');
             window.projectA = (await ST3GGSession.saveAs('With layers')).id;
             window.oldNestedPreview = document.querySelector('#workflow-result-nested-encoded img').src;
+            const emptyProject = await ST3GGLocalStore.get('projects', projectB);
+            const legacy = await ST3GGLocalStore.unpack(emptyProject.data);
+            legacy.fields['processing-limit-zipFile'] = '32';
+            const packed = await ST3GGLocalStore.pack(legacy);
+            await ST3GGLocalStore.save({...emptyProject,data:packed.data}, packed.assets, emptyProject.revision);
+            const limit = document.getElementById('processing-limit-zipFile');
+            window.originalZipLimit = limit.value;
+            limit.value = '2';
+            limit.dispatchEvent(new Event('change'));
             document.getElementById('local-save-status').click();
         `);
         await check('retainedInputs.length===2 && retainedInputs.includes("input:decode-image-input") && retainedInputs.includes("upload:workbench-upload.txt")', 'Input retention keeps uploads independently of results');
@@ -295,6 +308,20 @@ const http = require('node:http');
             row.parentElement.querySelector('button').click();
         `);
         await wait('ST3GGSession.active.id === projectB && !document.getElementById("local-data-dialog").open');
+        await check(`
+            return document.getElementById('inspection-results').hidden &&
+                document.getElementById('inspection-export').disabled &&
+                !document.getElementById('inspection-archive').children.length &&
+                !document.getElementById('metadata-tree').children.length &&
+                !state.analysisInspection && (() => {
+                    try { ST3GGAnalysis.report(); return false; } catch { return true; }
+                })();
+        `, 'A project without an Analyze file clears the previous inspection and export');
+        await check(`
+            return document.getElementById('processing-limit-zipFile').value === '2' &&
+                ST3GGProcessingLimits.get().zip.fileBytes === 2 * 1024 ** 2 &&
+                !Object.hasOwn(ST3GGSession.capture().fields, 'processing-limit-zipFile');
+        `, 'Saved project fields cannot override browser-wide processing-limit controls');
         await check(`
             const run = PolyFlow.session.capture();
             return run.root.prompt !== 'Project A layer prompt' && !run.config.brief && !run.root.image &&
@@ -320,6 +347,57 @@ const http = require('node:http');
                 document.getElementById('encode-result-preview').src.startsWith('blob:') &&
                 document.getElementById('decode-result-content').textContent === 'Project A decoded text';
         `, 'Opening a saved project rebuilds its standard result panels from its artifacts');
+        await check(`
+            return !document.getElementById('inspection-results').hidden &&
+                document.getElementById('inspection-archive').textContent.includes('Image + ZIP detected') &&
+                JSON.parse(ST3GGAnalysis.report()).name === 'analysis-a.png';
+        `, 'Reopening a project rebuilds the inspection from its saved Analyze file');
+        await evaluate(`
+            const delayed = new File([], 'delayed.png', {type:'image/png'});
+            const buffer = await state.analyzeFile.arrayBuffer();
+            delayed.arrayBuffer = () => new Promise(resolve => { window.finishOldInspection = () => resolve(buffer); });
+            window.oldInspection = ST3GGAnalysis.inspect(delayed);
+            await ST3GGSession.openProject(projectB);
+            finishOldInspection();
+            await oldInspection;
+        `);
+        await check('document.getElementById("inspection-results").hidden && !state.analysisInspection', 'A pending inspection cannot reappear after opening another project');
+        await evaluate(`
+            const limit = document.getElementById('processing-limit-zipFile');
+            limit.value = originalZipLimit;
+            limit.dispatchEvent(new Event('change'));
+            await ST3GGSession.openProject(projectA);
+            activatePolyglot({navigate:true,announce:false});
+            PolyFlow.showTools(PolyFlow.session.capture().root);
+            window.openLayerDecode = () => {
+                const summary = [...document.querySelectorAll('.nw-inspector summary')]
+                    .find(item => item.textContent === 'Decode / extract existing payload');
+                if (!summary.parentElement.open) summary.click();
+            };
+            openLayerDecode();
+            window.realSmartScan = smartScan;
+            smartScan = async () => [{
+                name:'Fixture header', channels:'RGB', bits:1, status:'STEG_DETECTED', hasHeader:true,
+                autoExtracted:{bytes:new Uint8Array([0,255,42])}
+            }];
+            [...document.querySelectorAll('.nw-inspector button')]
+                .find(button => button.textContent === 'Scan this image for payloads').click();
+        `);
+        await wait('!!document.querySelector(".nw-scan-download") && !document.querySelector(".nw-working")');
+        await check(`
+            smartScan = realSmartScan;
+            document.querySelector('.nw-scan-download').click();
+            const download = await window.fixtureDownload;
+            return [...new Uint8Array(await download.arrayBuffer())].join(',') === '0,255,42';
+        `, 'A live layer scan downloads the exact recovered bytes');
+        await evaluate(`
+            const root = PolyFlow.session.capture().root;
+            root.detection = [{hasHeader:true,autoExtracted:{downloadUrl:'blob:legacy',text:'Old preview'}}];
+            const saved = await ST3GGSession.saveAs('Layer scan fixture');
+            await ST3GGSession.openProject(saved.id);
+            openLayerDecode();
+        `);
+        await check('!document.querySelector(".nw-detection") && !Object.hasOwn(PolyFlow.session.capture().root,"detection")', 'Opening a saved layer clears transient scans and legacy blob links');
         await evaluate(`await ST3GGSession.clearAll();document.getElementById('encode-text').value='After clear';ST3GGSession.changed();await ST3GGSession.flush();`);
         await check('(await ST3GGLocalStore.list("projects")).length===0 && (await ST3GGLocalStore.list("assets")).length===0 && (await ST3GGLocalStore.list("history")).length===0', 'Clear all removes projects, history and unreferenced assets');
         await reload();
