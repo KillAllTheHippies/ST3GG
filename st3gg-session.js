@@ -219,7 +219,8 @@
                 if (/^(st3gg_|openrouter_)/.test(key) && key !== 'st3gg_openrouter_browser') storage.removeItem(key);
             }
         }
-        active = null;
+        // The disabled setting now prevents saves until explicitly re-enabled.
+        active = null; paused = false; lastSignature = '';
         notifyChange({ cleared: true }); notice('Saved application data cleared. Automatic saving is off.');
     }
     channel?.addEventListener('message', event => {

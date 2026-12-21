@@ -130,7 +130,7 @@
         config.count = count; config.shape = shape; selected = list.some(n => n.id === selected) ? selected : root.id;autoFit=true; mutateRun(); return true;
     }
     function hasUnsavedWork() {
-        return runTouched || !!api.draftsPending?.(root) || [...fileDraftsPending()].length > 0 ||
+        return runTouched || [...fileDraftsPending()].length > 0 ||
             nodes().some(node => node.dirty && (node.image || node.entries.some(entry => !entry.child) || P.steps(node).length));
     }
     async function newRun(preset = null, initial = false) {
@@ -556,6 +556,37 @@
         for (const f of files) { const name = f.webkitRelativePath || f.name; C.collision(check,name); const e = { name,kind:'file',bytes:await api.bytesOf(f) }; check.push(e); staged.push(e); }
         node.entries.push(...staged); if (staged.length) dirty(node); render();
     }
+    function folderPrefix(name) {
+        return name.endsWith('/') ? name : name + '/';
+    }
+    function renameEntry(node, entry, next) {
+        const folder = entry.kind === 'folder';
+        const prefix = folder && folderPrefix(entry.name);
+        const target = C.path(folder ? folderPrefix(next) : next);
+        if (!folder && target.endsWith('/')) throw new Error('Choose a file path.');
+        if (target === entry.name) return;
+        if (folder && target.startsWith(prefix)) throw new Error('Cannot move a folder inside itself.');
+
+        const moves = new Map(), remaining = [];
+        for (const item of node.entries) {
+            if (item === entry) moves.set(item, target);
+            else if (folder && item.name.startsWith(prefix)) moves.set(item, target + item.name.slice(prefix.length));
+            else remaining.push(item);
+        }
+        // Validate the entire move before changing any entry, child layer or draft.
+        for (const name of moves.values()) {
+            C.collision(remaining, name);
+            remaining.push({ name });
+        }
+        for (const [item, name] of moves) {
+            const draft = fileDrafts.get(item);
+            if (draft && draft.name === item.name) draft.name = name;
+            item.name = name;
+            if (item.child) item.child.name = name;
+        }
+        dirty(node);
+        render();
+    }
     function editFile(node, entry = null) {
         if (entry?.bytes == null && entry) throw new Error(entry.issue || 'This file is preserved as opaque bytes and cannot be edited. Download its containing ZIP.');
         const base = entry ? api.textDraft(entry) : { text:'',initial:'' };
@@ -854,10 +885,31 @@
             archiveHint(summary,`Download, rename or manage ${entry.name} in this ZIP.`);
             button(items,'Download',()=>entry.child?build(true,entry.child):entry.bytes?api.download(entry.bytes,entry.name):Promise.reject(new Error('Extraction is unavailable for this preserved entry. Download the containing ZIP.')));
             const commentAction=button(items,entry.commentBytes?.length?'Edit ZIP comment':'Add ZIP comment',()=>editComment(node,entry),'nw-comment-action');commentAction.prepend(icon('file-text'));
-            button(items,'Rename / move',()=>{const next=prompt('Relative path',entry.name);if(next===null)return;C.collision(node.entries,next,entry);entry.name=next;if(entry.child)entry.child.name=next;dirty(node);render();});
-            if(!entry.child&&entry.kind!=='folder')button(items,'Replace file…',async()=>{const[f]=await pick();if(f){entry.bytes=await api.bytesOf(f);entry.raw=null;entry.issue='';fileDrafts.delete(entry);if(entry.template)entry.template.override=true;dirty(node);render();}});
+            button(items,'Rename / move',()=>{
+                const next = prompt('Relative path', entry.name);
+                if (next !== null) renameEntry(node, entry, next);
+            });
+            if (!entry.child && entry.kind !== 'folder') button(items,'Replace file…',async()=>{
+                const [file] = await pick();
+                if (!file) return;
+                entry.bytes = await api.bytesOf(file);
+                entry.raw = null;
+                entry.issue = '';
+                fileDrafts.delete(entry);
+                if (activeFile?.entry === entry) activeFile = null;
+                if (entry.template) entry.template.override = true;
+                dirty(node);
+                render();
+            });
             if(entry.template)button(items,'Edit source template',()=>{templateId=entry.template.id;templateTargets=new Set([node.id]);view='templates';render();});
-            button(items,'Remove',()=>{if(!confirm(`Remove ${entry.name}${entry.child?' and its nested contents':''}?`))return;if(entry.kind==='folder')node.entries=node.entries.filter(e=>e!==entry&&!e.name.startsWith(entry.name));else node.entries=node.entries.filter(e=>e!==entry);dirty(node);render();});
+            button(items,'Remove',()=>{
+                const folder = entry.kind === 'folder';
+                if (!confirm(`Remove ${entry.name}${folder || entry.child ? ' and its nested contents' : ''}?`)) return;
+                const prefix = folder && folderPrefix(entry.name);
+                node.entries = node.entries.filter(item => item !== entry && !(folder && item.name.startsWith(prefix)));
+                dirty(node);
+                render();
+            });
             const tips={'Download':entry.child?`Build and download ${entry.name} with its enclosed archive.`:`Download ${entry.name} from this ZIP.`,'Add ZIP comment':`Add a ZIP entry comment for ${entry.name}.`,'Edit ZIP comment':`Edit the ZIP entry comment for ${entry.name}.`,'Rename / move':`Change ${entry.name}'s relative path inside this ZIP.`,'Replace file…':`Choose a file to replace the contents of ${entry.name}.`,'Edit source template':`Edit the template linked to ${entry.name}.`,'Remove':`Remove ${entry.name}${entry.child?' and its enclosed layers':''} from this ZIP after confirmation.`};
             for(const action of items.querySelectorAll('button'))archiveHint(action,tips[action.textContent]||`Manage ${entry.name}.`);
         }

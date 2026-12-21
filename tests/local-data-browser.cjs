@@ -466,8 +466,75 @@ const http = require('node:http');
             const reopened=await PolyCore.open(rebuilt,'outer.png',PolyWorkspace.canvasOf);
             return reopened.entries[0].child.entries[0].bytes[0]===42;
         `, 'Input-only retention excludes generated nested archives and preserves rebuildable edits');
+        await evaluate(`
+            const run=PolyFlow.session.capture(), root=run.root;
+            const inner=root.entries[0];
+            inner.name=inner.child.name='docs/inner.png';
+            const file=name=>({name,kind:'file',bytes:new TextEncoder().encode('original')});
+            root.entries.push({name:'docs/',kind:'folder',bytes:new Uint8Array()},
+                file('docs/note.txt'),file('document.txt'),file('blocked/note.txt'));
+            PolyFlow.session.restore({...run,view:'',selected:root.id,activeFile:null});
+            window.archiveRow=name=>[...document.querySelectorAll('.nw-inspector .nw-file-row')]
+                .find(row=>row.querySelector('.nw-file-name').textContent===name);
+            window.archiveAction=(name,label)=>[...archiveRow(name).querySelectorAll('button')]
+                .find(button=>button.textContent===label).onclick();
+            window.archiveNames=()=>PolyFlow.session.capture().root.entries.map(e=>e.name);
+            archiveRow('docs/note.txt').querySelector('.nw-file-name').click();
+            document.querySelector('.nw-editor [aria-label="Close editor"]').click();
+        `);
+        await check(`
+            const click=HTMLInputElement.prototype.click;
+            HTMLInputElement.prototype.click=function(){
+                Object.defineProperty(this,'files',{value:[new File(['replacement'],'new.txt')]});
+                this.onchange();
+            };
+            try { await archiveAction('docs/note.txt','Replace file…'); }
+            finally { HTMLInputElement.prototype.click=click; }
+            archiveRow('docs/note.txt').querySelector('.nw-file-name').click();
+            const area=document.querySelector('.nw-file-text');
+            area.value+=' edited';
+            area.dispatchEvent(new Event('input'));
+            const root=PolyFlow.session.capture().root;
+            [...document.querySelectorAll('.nw-editor button')].find(b=>b.textContent==='Save to '+root.name+' ZIP').click();
+            document.querySelector('.nw-editor [aria-label="Close editor"]').click();
+            return new TextDecoder().decode(root.entries.find(e=>e.name==='docs/note.txt').bytes)==='replacement edited';
+        `, 'Editing a replacement uses the new bytes even after opening the original');
+        await check(`
+            const before=archiveNames(), prompt=window.prompt;
+            window.prompt=()=> 'blocked';
+            try { await archiveAction('docs/','Rename / move'); }
+            finally { window.prompt=prompt; }
+            return JSON.stringify(before)===JSON.stringify(archiveNames()) &&
+                PolyFlow.session.capture().root.entries[0].child.name==='docs/inner.png';
+        `, 'A descendant collision rejects the entire folder move');
+        await check(`
+            const prompt=window.prompt;
+            window.prompt=()=> 'doc';
+            try { await archiveAction('docs/','Rename / move'); }
+            finally { window.prompt=prompt; }
+            const run=PolyFlow.session.capture();
+            return archiveNames().includes('doc/') && archiveNames().includes('doc/note.txt') &&
+                run.root.entries[0].child.name==='doc/inner.png' &&
+                run.drafts.some(([entry,draft])=>entry.name==='doc/note.txt' && draft.name===entry.name);
+        `, 'Folder rename moves descendants, nested layers and editor drafts together');
+        await check(`
+            const confirm=window.confirm;
+            window.confirm=()=>true;
+            try { await archiveAction('doc/','Remove'); }
+            finally { window.confirm=confirm; }
+            return archiveNames().join(',')==='document.txt,blocked/note.txt';
+        `, 'Removing a renamed folder preserves unrelated files with a shared prefix');
         await evaluate(`await ST3GGSession.clearAll();document.getElementById('encode-text').value='After clear';ST3GGSession.changed();await ST3GGSession.flush();`);
         await check('(await ST3GGLocalStore.list("projects")).length===0 && (await ST3GGLocalStore.list("assets")).length===0 && (await ST3GGLocalStore.list("history")).length===0', 'Clear all removes projects, history and unreferenced assets');
+        await check(`
+            await ST3GGSession.configure({enabled:true});
+            document.getElementById('encode-text').value='After re-enabling';
+            ST3GGSession.changed();
+            await ST3GGSession.flush();
+            const [project]=await ST3GGLocalStore.list('projects');
+            return project && (await ST3GGLocalStore.unpack(project.data)).fields['encode-text']==='After re-enabling';
+        `, 'Autosave can be re-enabled after clearing data without reloading the tab');
+        await evaluate('await ST3GGSession.clearAll();');
         await reload();
         await check('!ST3GGSession.settings.enabled && document.getElementById("encode-text").value!=="After clear"', 'Clear all remains cleared after reload');
         await check('JSON.parse(localStorage.getItem("st3gg_openrouter_browser")).key === "" && !ST3GGImageAgent.settings().apiKey', 'Clear all keeps the disconnect revision without retaining the key');

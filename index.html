@@ -1389,36 +1389,6 @@
                 <p>Image is zip containing image that is zip containing image that is zip and so on...</p>
             </header>
             <div id="poly-flow"></div>
-            <dialog id="poly-advanced" aria-labelledby="poly-advanced-title">
-            <div class="poly-advanced-header"><div><h2 id="poly-advanced-title">Layer encoding &amp; extraction</h2><p class="text-muted">Configure image encoding, decode payloads, manage archive entries and export ZIPs for the selected layer.</p></div><button type="button" id="poly-close-advanced" class="btn btn-secondary">Back to composition</button></div>
-            <h2>Nested image + ZIP layers</h2>
-            <p class="poly-intro">Compose image + ZIP layers, branch into nested images, and rebuild the complete archive. Start with a demo project or supply your own carrier.</p>
-            <div class="poly-operation">
-                <p id="poly-status" role="status" aria-live="polite">Load a demo, open a polyglot, or create a carrier.</p>
-                <button type="button" class="btn btn-secondary" id="poly-cancel" disabled hidden>Cancel operation</button>
-            </div>
-            <fieldset id="poly-controls">
-                <div class="poly-toolbar">
-                    <button type="button" class="btn btn-secondary" id="poly-new">New workspace</button>
-                    <button type="button" class="btn btn-secondary" id="poly-open">Open polyglot</button>
-                    <button type="button" class="btn btn-secondary" id="poly-show-demos">Load demo…</button>
-                    <button type="button" class="btn" id="poly-build">Build &amp; validate</button>
-                    <button type="button" class="btn btn-secondary" id="poly-download" disabled>Download outer image</button>
-                </div>
-                <details class="poly-demo-picker" id="poly-demo-picker" open>
-                    <summary>Demo projects <span class="poly-note">Editable projects with task flows</span></summary>
-                    <div id="poly-demo-catalog"></div>
-                </details>
-                <section id="poly-demo-guide" aria-label="Active demo flow" hidden></section>
-                <p class="poly-workflow">Carrier <span aria-hidden="true">→</span> Image payload (optional) <span aria-hidden="true">→</span> Archive contents <span aria-hidden="true">→</span> Build &amp; validate <span aria-hidden="true">→</span> Download</p>
-                <div class="poly-layout">
-                    <nav class="poly-tree" id="poly-tree" aria-label="Nested archive contents"></nav>
-                    <div class="poly-detail" id="poly-detail"></div>
-                </div>
-            </fieldset>
-            <p class="poly-note">Tested compatibility: Chrome 155 image decoding, Python zipfile extraction and Pillow image decoding. Other viewers and extractors are not yet verified.</p>
-            <p class="poly-note">PNG/JPEG carriers and ZIP32 stored/deflated entries. No arbitrary size or nesting-depth cap is imposed. Inspect the size map for byte contributions and working-copy estimates. Browser memory and supported archive formats determine what can be processed; failures retain workspace edits. Unsupported compression is retained with partial validation. Drafts and passwords remain in this browser tab. Cancellation takes effect between image operations and archive entries.</p>
-            </dialog>
         </section>
         <section class="panel active" id="encode-panel">
             <div class="grid">
