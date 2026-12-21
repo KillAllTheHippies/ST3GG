@@ -35,8 +35,7 @@
             version: 1, fields: formValues(), state: settings.inputs ? values : {},
             polyglot: settings.inputs ? PolyFlow.session.capture({ keepResults: settings.outputs }) : null,
             outputs: artifacts,
-            tab: document.querySelector('.tabs .tab.active')?.dataset.tab || 'encode',
-            modes: settings.inputs ? { polyglot: !!state.polyglotMode, matryoshka: !!state.matryoshkaMode, godmode: !!state.godmodeActive, textlab: textLabUnlocked } : {}
+            tab: document.querySelector('.tabs .tab.active')?.dataset.tab || 'encode'
         };
     }
     async function flush() {
@@ -61,6 +60,27 @@
         dirty = true; notice('Unsaved changes'); clearTimeout(timer);
         timer = setTimeout(() => { void flush().catch(() => {}); }, 800);
     }
+    function restoreToolTabs({ fields, state: data, outputs, polyglot }) {
+        // Use retained content, ignoring unlock flags from this or an older session.
+        const hasText = (...ids) => ids.some(id => !!fields[id]);
+        const hasResult = tool => outputs.some(({ id }) => id.startsWith(tool + '.'));
+        const visible = {
+            godmode: !!(hasResult('specter') || data.godmodeCarrierCanvas || data.godmodeDecodeCanvas ||
+                data.godmodePayloadFile || data.godmodeDecodedData || hasText('godmode-text', 'cipher-pattern', 'cipher-decode-key')),
+            matryoshka: !!(hasResult('nested') || data.matryoshkaOuterCarrier || data.matryoshkaCarriers?.length ||
+                data.matryoshkaDecodeCanvas || data.matryoshkaPayloadFile || data.matryoshkaExtractedData || hasText('matryoshka-text')),
+            textlab: hasResult('textlab') || hasText('textlab-secret', 'textlab-cover', 'textlab-decode-input', 'textlab-output', 'textlab-decode-output'),
+            polyglot: hasResult('polyglot') || PolyFlow.session.hasWork(polyglot)
+        };
+        state.godmodeActive = visible.godmode;
+        state.matryoshkaMode = visible.matryoshka;
+        document.getElementById('matryoshka-decode-btn').classList.toggle('hidden', !visible.matryoshka);
+        state.polyglotMode = visible.polyglot;
+        textLabUnlocked = visible.textlab;
+        for (const [id, show] of Object.entries(visible)) {
+            document.getElementById(id + '-tab-btn').style.display = show ? '' : 'none';
+        }
+    }
     async function restore(record) {
         restoring = true; notice('Restoring saved work…');
         try {
@@ -81,10 +101,7 @@
             setPayloadMode(state.payloadMode || 'text');setMatryoshkaPayloadMode(state.matryoshkaPayloadMode || 'text');setGodmodePayloadMode(state.godmodePayloadMode || 'text');
             ST3GGInputPorts.refreshPayloadLabels();
             setAgentMode(state.aiAgentMode || 'analyze');setCipherMode(state.godmodeCipherMode || 'manual');setGodmodeEmbedMode(state.godmodeEmbedMode || 'lsb');updateTextLabMethod();
-            for (const [id, flag] of [['polyglot', 'polyglot'], ['matryoshka', 'matryoshka'], ['godmode', 'godmode'], ['textlab', 'textlab']]) {
-                const tab = document.querySelector(`.tabs [data-tab="${id}"]`); if (tab) tab.style.display = saved.modes?.[flag] ? '' : 'none';
-            }
-            textLabUnlocked = !!saved.modes?.textlab;
+            restoreToolTabs(saved);
             PolyFlow.session.restore(saved.polyglot);
             T.clear();
             for (const item of saved.outputs) T.publish(item.id, T.artifact(item.value));

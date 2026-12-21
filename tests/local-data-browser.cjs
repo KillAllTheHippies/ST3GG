@@ -44,11 +44,24 @@ const http = require('node:http');
         await call('Page.enable'); await call('Runtime.enable'); await call('Network.enable');
         await call('Page.navigate', { url }); await wait('window.ST3GGSession?.ready');
         await check('ST3GGSession.status === "Automatic local saving ready"', 'Fresh session starts without an empty project');
+        const specterLocked = `!state.godmodeActive && getComputedStyle(document.getElementById('godmode-tab-btn')).display==='none' &&
+            !document.querySelector('.tab-overflow-list [data-tab="godmode"]') && !document.getElementById('godmode-panel').classList.contains('active')`;
+        await check(specterLocked, 'SPECTER is hidden on a fresh landing');
         await evaluate(`const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('st3gg-image-library',1);req.onupgradeneeded=()=>req.result.createObjectStore('images',{keyPath:'id'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});await new Promise(resolve=>{const tx=db.transaction('images','readwrite');tx.objectStore('images').put({id:'legacy',name:'legacy.png',bytes:new Uint8Array([0,255,1]),created:1});tx.oncomplete=resolve;});db.close();`);
         await reload();
         await check('(await PolyImageLibrary.list()).some(item=>item.name==="legacy.png" && item.bytes[1]===255)', 'Existing carrier library migrates without losing bytes');
         await evaluate(`document.getElementById('encode-text').value='Session secret ✓';document.getElementById('encode-text').dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('carrier-size').value='512';generateCarrier('noise');`);
         await wait('ST3GGSession.active?.revision >= 1 && ST3GGSession.status === "Saved on this device"');
+        await evaluate(`
+            activateTextLab(); activateMatryoshka(); activatePolyglot({navigate:false,announce:false});
+            for(let i=0;i<3;i++) document.getElementById('specter-trigger').click();
+        `);
+        await wait('document.getElementById("godmode-panel").classList.contains("active")');
+        await evaluate('await ST3GGSession.flush();');
+        await reload();
+        await check(`${specterLocked} && !state.matryoshkaMode && !state.polyglotMode && !textLabUnlocked &&
+            ['textlab','polyglot','matryoshka'].every(id=>document.getElementById(id+'-tab-btn').style.display==='none') &&
+            document.getElementById('encode-panel').classList.contains('active')`, 'Unlocking empty tools does not reveal them after reload or select a hidden panel');
         await evaluate(`await ST3GGSession.saveAs('Persistence fixture'); window.fixtureProject=ST3GGSession.active.id;`);
         await check('(await ST3GGLocalStore.list("projects")).length===2', 'Save as creates a separate project');
         await evaluate(`activatePolyglot({navigate:false,announce:false});const run=PolyFlow.session.capture();run.root.name='landscape.png';run.root.prompt='A saved image prompt';run.config.brief='Saved brief';run.root.entries.push({name:'notes.txt',kind:'file',bytes:new TextEncoder().encode('Exact attachment ✓')});run.root.image=new Uint8Array(await (await fetch('assets/polyglot/previews/landscape.png')).arrayBuffer());PolyFlow.render();await ST3GGSession.flush();`);
@@ -56,6 +69,7 @@ const http = require('node:http');
         await evaluate(`window.fixtureRootId=PolyFlow.session.capture().root.id;window.savedId=ST3GGSession.active.id;`);
         await reload();
         await check('document.getElementById("encode-text").value === "Session secret ✓"', 'Draft restores after reload');
+        await check('state.polyglotMode && !state.godmodeActive && !state.matryoshkaMode && !textLabUnlocked', 'Saved layers reveal only Image + ZIP among hidden tools');
         await check('state.carrierCanvas?.width===512', 'Generated carrier canvas restores');
         await check('PolyFlow.session.capture().root.prompt === "A saved image prompt" && PolyFlow.session.capture().config.brief === "Saved brief"', 'Layer prompt and configuration restore');
         await check('new TextDecoder().decode(PolyFlow.session.capture().root.entries.find(e=>e.name==="notes.txt").bytes)==="Exact attachment ✓"', 'Attachment bytes survive reload');
@@ -308,6 +322,7 @@ const http = require('node:http');
             row.parentElement.querySelector('button').click();
         `);
         await wait('ST3GGSession.active.id === projectB && !document.getElementById("local-data-dialog").open');
+        await check('state.godmodeActive && !state.matryoshkaMode && !state.polyglotMode && !textLabUnlocked', 'A results-only project reveals only the tool with a saved result');
         await check(`
             return document.getElementById('inspection-results').hidden &&
                 document.getElementById('inspection-export').disabled &&
@@ -408,6 +423,7 @@ const http = require('node:http');
             await ST3GGSession.configure({rememberPasswords:true});
             document.getElementById('f5-password').value='Only for this project';
             state.matryoshkaMode=state.godmodeActive=true;
+            document.getElementById('textlab-cover').value='Saved cover draft';
             for (const panel of ['encode','matryoshka','godmode']) {
                 await ST3GGInputPorts.loadInput(panel+'-file-input',new File(['abc'],panel+'.bin'));
             }
@@ -424,6 +440,16 @@ const http = require('node:http');
             return ['encode','matryoshka','godmode'].every(panel=>
                 document.getElementById(panel+'-file-info').textContent===panel+'.bin ('+formatSize(3)+')');
         `, 'Opening a populated project restores all three filenames and sizes');
+        await evaluate(`
+            document.getElementById('godmode-tab-btn').click();
+            await ST3GGSession.flush();
+        `);
+        await reload();
+        await check(`state.godmodeActive && state.matryoshkaMode && textLabUnlocked && state.polyglotMode &&
+            ['godmode','matryoshka','textlab','polyglot'].every(id=>getComputedStyle(document.getElementById(id+'-tab-btn')).display!=='none') &&
+            document.getElementById('godmode-panel').classList.contains('active') &&
+            document.getElementById('godmode-file-info').textContent.includes('godmode.bin')`,
+            'Saved work reveals all four tools and restores the active SPECTER panel');
         await check(`
             const original=HTMLCanvasElement.prototype.toBlob;
             state.carrierCanvas=document.createElement('canvas');

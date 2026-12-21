@@ -1262,6 +1262,14 @@
     let initialSession;
     window.PolyFlow={
         session: {
+            hasWork(saved) {
+                if (!saved) return false;
+                // The initial three placeholder layers already have names, prompts and child entries.
+                return !!(saved.runTouched || saved.lastOutput || saved.config?.brief || saved.config?.reference ||
+                    saved.newFiles?.some(([, draft]) => draft.text) ||
+                    subtree(saved.root).some(node => node.image || node.original || node.promptCustom ||
+                        node.payloadSteps?.length || node.commentBytes?.length || node.entries.some(entry => !entry.child)));
+            },
             capture({ keepResults = true } = {}) {
                 const drafts=[];for(const node of nodes())for(const entry of node.entries)if(fileDrafts.has(entry))drafts.push([entry,fileDrafts.get(entry)]);
                 const snapshot = {root,selected,config,templates,drafts,newFiles:[...newFileDrafts],templateDrafts:[...templateDrafts],activeFile,activeStep,activeComment,templateId,templateTargets:[...templateTargets],canvasCamera,view,workspaceStage,reviewed,generated,runTouched,lastOutput,expanded:[...expanded],expandedContents:[...expandedContents]};
