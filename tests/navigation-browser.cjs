@@ -72,7 +72,63 @@ const path = require('node:path');
         await screenshot('16-knowledgebase-tab.png');
         await evaluate('document.querySelector(".tabs [data-tab=encode]").click()');
         await check('document.getElementById("encode-text").value==="Keep this draft"','Visiting Knowledgebase preserves another tool’s draft');
-        await evaluate('activateTextLab();activateGodmode();toggleMatryoshka();activatePolyglot({navigate:true,announce:false})');
+        await cdp('Input.dispatchMouseEvent', {type:'mouseMoved',x:52,y:1065});
+        await wait('document.getElementById("matryoshka-trigger").hasAttribute("data-near")');
+        await check('getComputedStyle(document.getElementById("matryoshka-trigger"),"::before").animationName === "corner-shimmer" && document.querySelectorAll(".corner-trigger[data-near]").length === 1', 'A nearby cursor shimmers only its corner');
+        await cdp('Input.dispatchMouseEvent', {type:'mouseMoved',x:300,y:700});
+        await wait('!document.querySelector(".corner-trigger[data-near]")');
+
+        await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+        await cdp('Input.dispatchMouseEvent', {type:'mouseMoved',x:52,y:1065});
+        await check(`(() => {
+            const trigger = document.getElementById('matryoshka-trigger');
+            trigger.click();
+            return !state.matryoshkaMode && getComputedStyle(trigger,'::before').animationName === 'none' &&
+                getComputedStyle(trigger.lastElementChild).animationName === 'corner-fade' && !trigger.querySelector('.corner-particle');
+        })()`, 'Reduced motion uses a stationary glow and fade without particles');
+        await evaluate('activateTextLab()');
+        await evaluate('new Promise(resolve=>setTimeout(resolve,850))');
+        await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+
+        for (const [triggerId, tabId] of [
+            ['matryoshka-trigger', 'matryoshka-tab-btn'],
+            ['specter-trigger', 'godmode-tab-btn'],
+            ['polyglot-trigger', 'polyglot-tab-btn']
+        ]) {
+            await check(`(() => {
+                const trigger = document.getElementById('${triggerId}');
+                const tab = document.getElementById('${tabId}');
+                const levels = [];
+                for (let click = 1; click <= 2; click++) {
+                    const previousParticles = trigger.querySelectorAll('.corner-particle').length;
+                    trigger.click();
+                    const nimbus = [...trigger.querySelectorAll('.corner-nimbus')].at(-1);
+                    levels.push(parseFloat(nimbus.style.getPropertyValue('--nimbus-size')));
+                    if (tab.style.display !== 'none' || trigger.querySelectorAll('.corner-particle').length - previousParticles !== [4,8][click - 1]) return false;
+                }
+                trigger.click();
+                return tab.style.display === 'none' && levels[0] < levels[1] &&
+                    document.querySelector('.corner-flight')?.children.length === 6 &&
+                    !document.querySelector('.corner-arrival');
+            })()`, `${tabId} stays locked through two pulses and launches its mote on click three`);
+            const launchPosition = await evaluate('document.querySelector(".corner-mote").style.transform');
+            await wait(`document.querySelector(".corner-mote")?.style.transform !== ${JSON.stringify(launchPosition)}`);
+            await check(`!!document.querySelector(".corner-flight") && document.getElementById("${tabId}").style.display === "none"`, `${tabId} stays locked during the initial flight`);
+            await wait(`!document.querySelector(".corner-flight") && getComputedStyle(document.getElementById("${tabId}")).visibility === "visible"`);
+            await check(`(() => {
+                const tab = document.getElementById('${tabId}');
+                const bounds = tab.getBoundingClientRect();
+                const burst = document.querySelector('.corner-arrival');
+                const {x,y} = burst.getBoundingClientRect();
+                const accent = getComputedStyle(document.getElementById('${triggerId}'),'::before').color;
+                return tab.classList.contains('active') && getComputedStyle(tab).visibility === 'visible' &&
+                    Math.abs(x - (bounds.left + bounds.width / 2)) < 2 &&
+                    Math.abs(y - (bounds.top + bounds.height / 2)) < 2 &&
+                    getComputedStyle(burst).color === accent && burst.querySelectorAll('.corner-particle').length === 20;
+            })()`, `The ${tabId} burst lands at the center of the visible tab button`);
+            await wait('!document.querySelector(".corner-arrival,.corner-nimbus,.corner-particle")');
+        }
+        await wait('document.getElementById("polyglot-panel").classList.contains("active")');
         await check('!["godmode-indicator","matryoshka-indicator"].some(id=>document.getElementById(id).onclick || document.getElementById(id).textContent.includes("deactivate"))','Mode banners contain no deactivation action or hint');
         await evaluate('document.getElementById("godmode-indicator").click();document.getElementById("matryoshka-indicator").click()');
         await check('state.godmodeActive && state.matryoshkaMode && !document.getElementById("godmode-indicator").classList.contains("hidden") && !document.getElementById("matryoshka-indicator").classList.contains("hidden")','Mode banners are passive while visible');

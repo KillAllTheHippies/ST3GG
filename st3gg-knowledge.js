@@ -96,7 +96,7 @@
         title: 'Easter Eggs',
         sections: [
             ['The nest awaits', 'Where the top of the glass meets the left edge, knock three times before the echo fades. A picture will open like a cabinet. Inside are files, and some of the pictures have cabinets of their own, with files in files in files.'],
-            ['The doll at the foot of the wall', 'Follow the left edge all the way down. One knock opens the outer doll. Inside is another picture, and inside that picture is room for a message.'],
+            ['The doll at the foot of the wall', 'Follow the left edge all the way down. Three quick knocks open the outer doll. Inside is another picture, and inside that picture is room for a message.'],
             ['The ghost in the opposite corner', 'Across the floor from the doll, wake the specter'],
             ['The Hatchling', 'Something green keeps hatching. I wonder what that is.']
         ],

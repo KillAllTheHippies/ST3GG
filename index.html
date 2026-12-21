@@ -644,40 +644,126 @@
             animation: egg-shake 0.1s ease-in-out;
         }
 
-        /* Matryoshka easter egg trigger */
-        .matryoshka-trigger {
+        .corner-trigger {
             position: fixed;
-            bottom: 0;
+            width: 16px;
+            height: 16px;
+            z-index: 99999;
+            cursor: pointer;
+        }
+
+        .matryoshka-trigger { bottom: 0; left: 0; --corner-accent: var(--accent); }
+        .polyglot-trigger { top: 0; left: 0; --corner-accent: var(--primary); }
+        .specter-trigger { bottom: 0; right: 0; --corner-accent: var(--error); }
+
+        .corner-trigger::before,
+        .corner-nimbus,
+        .corner-particle {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            border-radius: 50%;
+            pointer-events: none;
+            color: var(--corner-accent);
+        }
+
+        .corner-trigger::before {
+            content: '';
+            width: 6px;
+            height: 6px;
+            translate: -50% -50%;
+            background: currentColor;
+            box-shadow: 0 0 8px 2px currentColor, 0 0 23px 4px currentColor;
+            opacity: var(--corner-proximity, 0);
+            transition: opacity 140ms ease-out;
+        }
+
+        .corner-trigger[data-near]::before {
+            animation: corner-shimmer 1.15s ease-in-out infinite alternate;
+        }
+
+        @keyframes corner-shimmer {
+            from { scale: .8; filter: brightness(.9); }
+            to { scale: 1.5; filter: brightness(1.7); }
+        }
+
+        .corner-nimbus {
+            width: var(--nimbus-size);
+            height: var(--nimbus-size);
+            translate: -50% -50%;
+            border: 1px solid currentColor;
+            background: radial-gradient(circle, currentColor, transparent 62%);
+            box-shadow: 0 0 16px currentColor, inset 0 0 12px currentColor;
+            animation: corner-nimbus 520ms ease-out both;
+        }
+
+        @keyframes corner-nimbus {
+            0% { opacity: var(--nimbus-opacity); scale: .12; }
+            22% { opacity: var(--nimbus-opacity); }
+            100% { opacity: 0; scale: 1; }
+        }
+
+        .corner-particle {
+            width: var(--particle-size);
+            height: var(--particle-size);
+            background: currentColor;
+            box-shadow: 0 0 8px currentColor;
+            animation: corner-particle var(--particle-duration) cubic-bezier(.15, .65, .3, 1) both;
+        }
+
+        @keyframes corner-particle {
+            from { opacity: 1; transform: translate(-50%, -50%); }
+            to { opacity: 0; transform: translate(var(--particle-x), var(--particle-y)) scale(.2); }
+        }
+
+        .corner-tab-pending { visibility: hidden; }
+
+        .corner-flight,
+        .corner-arrival {
+            position: fixed;
+            top: 0;
             left: 0;
-            width: 16px;
-            height: 16px;
+            width: 100px;
+            height: 100px;
             z-index: 99999;
-            background: transparent;
-            pointer-events: auto !important;
+            pointer-events: none;
+            color: var(--corner-accent);
         }
 
-        /* SPECTER easter egg trigger (bottom-right corner) */
-        .specter-trigger, .polyglot-trigger {
-            position: fixed;
-            bottom: 0;
-            right: 0;
-            width: 16px;
-            height: 16px;
-            z-index: 99999;
-            background: transparent;
-            pointer-events: auto !important;
+        .corner-arrival > span,
+        .corner-mote {
+            top: 0;
+            left: 0;
         }
 
-        /* Same corner hit area, placed at the upper left for Nested polyglots. */
-        .polyglot-trigger { top: 0; left: 0; bottom: auto; right: auto; }
-
-        @keyframes unlock-all-flash {
-            0% { box-shadow: 0 0 0 0 rgba(255,0,255,0.7); }
-            50% { box-shadow: 0 0 60px 30px rgba(255,0,255,0); }
-            100% { box-shadow: 0 0 0 0 rgba(255,0,255,0); }
+        .corner-mote {
+            position: absolute;
+            width: 7px;
+            height: 7px;
+            margin: -3.5px;
+            border-radius: 50%;
+            background: currentColor;
+            box-shadow: 0 0 9px 3px currentColor, 0 0 22px 4px currentColor;
         }
-        .unlock-all-flash {
-            animation: unlock-all-flash 0.6s ease-out;
+
+        .corner-mote:first-child::before {
+            content: '';
+            position: absolute;
+            inset: -5px;
+            background: #fff;
+            clip-path: polygon(50% 0, 60% 41%, 100% 50%, 60% 59%, 50% 100%, 40% 59%, 0 50%, 40% 41%);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .corner-trigger::before { transition: none; }
+            .corner-trigger[data-near]::before { animation: none; }
+            .corner-nimbus { animation-name: corner-fade; }
+            .corner-particle { visibility: hidden; }
+
+            @keyframes corner-fade {
+                from { opacity: var(--nimbus-opacity); }
+                to { opacity: 0; }
+            }
         }
 
         /* Matryoshka panel */
@@ -3187,14 +3273,10 @@
         </footer>
     </div>
 
-    <!-- Matryoshka Easter Egg Trigger -->
-    <div class="matryoshka-trigger" id="matryoshka-trigger"></div>
-
-    <!-- Nested polyglots Easter Egg Trigger (upper-left corner, triple-click) -->
-    <div class="polyglot-trigger" id="polyglot-trigger"></div>
-    <div class="specter-trigger" id="specter-trigger"></div>
-
-    <!-- Unlock All Easter Eggs Trigger (bottom-right corner, triple-click) -->
+    <!-- Corner tab unlocks -->
+    <div class="corner-trigger matryoshka-trigger" id="matryoshka-trigger"></div>
+    <div class="corner-trigger polyglot-trigger" id="polyglot-trigger"></div>
+    <div class="corner-trigger specter-trigger" id="specter-trigger"></div>
 
     <!-- Matryoshka Mode Indicator (shown when active) -->
     <div class="matryoshka-indicator hidden" id="matryoshka-indicator" role="status">
@@ -10132,27 +10214,223 @@
             }
         }
 
-        // ============== UNLOCK ALL EASTER EGGS (Triple-click bottom-right) ==============
-        // Share the existing three-click / 800 ms timing between the corner triggers.
-        function easterEggTripleClick(activate) {
-            let clickCount = 0, timer = null;
-            return function (e) {
-                e.stopPropagation();
-                clickCount++;
-                clearTimeout(timer);
-                if (clickCount >= 3) {
-                    clickCount = 0;
-                    activate();
-                } else {
-                    timer = setTimeout(() => { clickCount = 0; }, 800);
+        function pulseUnlock(origin, clickCount, reducedMotion) {
+            const nimbus = document.createElement('span');
+            nimbus.className = 'corner-nimbus';
+            nimbus.style.setProperty('--nimbus-size', `${[32, 54, 116][clickCount - 1]}px`);
+            nimbus.style.setProperty('--nimbus-opacity', [.42, .65, .95][clickCount - 1]);
+            const effects = [nimbus];
+
+            if (!reducedMotion) {
+                const particleCount = [4, 8, 20][clickCount - 1];
+                const isCorner = origin.classList.contains('corner-trigger');
+                const angleRange = isCorner ? Math.PI / 2 : 2 * Math.PI;
+                const directionX = origin.id === 'specter-trigger' ? -1 : 1;
+                const directionY = origin.id === 'polyglot-trigger' ? 1 : -1;
+                for (let i = 0; i < particleCount; i++) {
+                    const particle = document.createElement('span');
+                    const angle = ((i + Math.random()) / particleCount) * angleRange;
+                    const distance = (12 + clickCount * 8) * (0.65 + Math.random() * 0.9);
+                    particle.className = 'corner-particle';
+                    particle.style.setProperty('--particle-x', `${directionX * Math.cos(angle) * distance}px`);
+                    particle.style.setProperty('--particle-y', `${directionY * Math.sin(angle) * distance}px`);
+                    particle.style.setProperty('--particle-size', `${1 + Math.random() * clickCount}px`);
+                    particle.style.setProperty('--particle-duration', `${280 + clickCount * 80 + Math.random() * 160}ms`);
+                    effects.push(particle);
                 }
-            };
+            }
+
+            effects.forEach(effect => {
+                effect.addEventListener('animationend', () => {
+                    effect.remove();
+                    if (origin.classList.contains('corner-arrival') && !origin.firstElementChild) origin.remove();
+                }, { once: true });
+            });
+            origin.append(...effects);
         }
-        const handleSpecterClick = easterEggTripleClick(() => activateGodmode());
-        const handlePolyglotClick = easterEggTripleClick(() => {
-            if (state.polyglotMode) deactivatePolyglot();
-            else activatePolyglot();
-        });
+
+        function deliverCornerUnlock(trigger, tab, nav, reducedMotion, activate, finish) {
+            const opening = tab.style.display === 'none';
+            const accent = getComputedStyle(trigger).getPropertyValue('--corner-accent');
+            const source = trigger.getBoundingClientRect();
+            const startX = source.left + source.width / 2;
+            const startY = source.top + source.height / 2;
+            const navRect = nav.getBoundingClientRect();
+            if (navRect.bottom <= 0 || navRect.top >= window.innerHeight) {
+                nav.scrollIntoView({ block: 'nearest', behavior: reducedMotion ? 'instant' : 'smooth' });
+            }
+
+            function prepareTab() {
+                if (!opening) return;
+                // Let navigation place the real button before the mote begins its final approach.
+                tab.classList.add('corner-tab-pending');
+                activate();
+            }
+
+            function tabCenter() {
+                let rect = tab.getBoundingClientRect();
+                if (!rect.width || !rect.height) {
+                    const overflow = nav.querySelector('.tab-overflow-toggle');
+                    rect = overflow && !overflow.hidden ? overflow.getBoundingClientRect() : nav.getBoundingClientRect();
+                }
+                return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+            }
+
+            function arrive() {
+                const { x, y } = tabCenter();
+                const burst = document.createElement('span');
+                burst.className = 'corner-arrival';
+                burst.setAttribute('aria-hidden', 'true');
+                burst.style.setProperty('--corner-accent', accent);
+                document.body.append(burst);
+                const scale = burst.offsetWidth / burst.getBoundingClientRect().width;
+                burst.style.transform = `translate(${x * scale}px, ${y * scale}px)`;
+                tab.classList.remove('corner-tab-pending');
+                pulseUnlock(burst, 3, reducedMotion);
+                if (!opening) activate();
+                finish();
+            }
+
+            const navigationDelay = 150;
+            if (reducedMotion) {
+                prepareTab();
+                if (opening) setTimeout(arrive, navigationDelay);
+                else arrive();
+                return;
+            }
+
+            const flight = document.createElement('span');
+            flight.className = 'corner-flight';
+            flight.setAttribute('aria-hidden', 'true');
+            flight.style.setProperty('--corner-accent', accent);
+            const motes = Array.from({ length: 6 }, () => {
+                const mote = document.createElement('span');
+                mote.className = 'corner-mote';
+                flight.append(mote);
+                return mote;
+            });
+            document.body.append(flight);
+
+            const started = performance.now();
+            const climbDuration = 720;
+            const approachDuration = 240;
+            const bend = startX < window.innerWidth / 2 ? 1 : -1;
+            let preparedAt;
+            let waypoint;
+
+            function drawFlight(now) {
+                const elapsed = now - started;
+                if (preparedAt === undefined && elapsed >= climbDuration - navigationDelay) {
+                    prepareTab();
+                    preparedAt = now;
+                }
+                const climbTime = preparedAt === undefined ? climbDuration :
+                    Math.max(climbDuration, preparedAt - started + navigationDelay);
+                const navBounds = nav.getBoundingClientRect();
+                const nextWaypoint = {
+                    x: navBounds.left + navBounds.width / 2,
+                    y: Math.max(12, Math.min(window.innerHeight - 12, navBounds.top - 18))
+                };
+                if (elapsed >= climbTime && !waypoint) waypoint = nextWaypoint;
+                const point = waypoint || nextWaypoint;
+                const target = waypoint && tabCenter();
+                const duration = climbTime + approachDuration;
+                // The path uses viewport coordinates while the effects inherit the page's CSS zoom.
+                const zoomScale = flight.offsetWidth / flight.getBoundingClientRect().width;
+                const trailFade = Math.max(0, Math.min(1, (1 - elapsed / duration) * 5));
+
+                motes.forEach((mote, index) => {
+                    const time = Math.max(0, elapsed - index * 23);
+                    let x, y;
+                    if (target && time > climbTime) {
+                        const progress = Math.min(1, (time - climbTime) / approachDuration);
+                        const eased = progress * progress * (3 - 2 * progress);
+                        x = point.x + (target.x - point.x) * eased;
+                        y = point.y + (target.y - point.y) * eased - 14 * Math.sin(Math.PI * progress);
+                    } else {
+                        const progress = Math.min(1, time / climbTime);
+                        const eased = progress * progress * (3 - 2 * progress);
+                        const arc = Math.sin(Math.PI * progress);
+                        x = startX + (point.x - startX) * eased +
+                            bend * arc * (54 + 22 * Math.sin(progress * Math.PI * 4));
+                        y = startY + (point.y - startY) * eased -
+                            arc * (32 + 25 * Math.sin(progress * Math.PI * 3));
+                    }
+                    const scale = (1 - index * .12) * (1 + .18 * Math.sin(time / duration * Math.PI * 7));
+                    const visibleY = Math.max(8, Math.min(window.innerHeight - 8, y));
+                    mote.style.transform = `translate3d(${x * zoomScale}px, ${visibleY * zoomScale}px, 0) scale(${scale})`;
+                    mote.style.opacity = (1 - index * .15) * (index ? trailFade : 1);
+                });
+                if (elapsed < duration) {
+                    requestAnimationFrame(drawFlight);
+                } else {
+                    flight.remove();
+                    arrive();
+                }
+            }
+
+            drawFlight(started);
+        }
+
+        function bindCornerUnlocks() {
+            const nav = document.querySelector('.tabs');
+            const corners = [
+                ['matryoshka-trigger', 'matryoshka-tab-btn', toggleMatryoshka],
+                ['polyglot-trigger', 'polyglot-tab-btn', () => {
+                    if (state.polyglotMode) deactivatePolyglot();
+                    else activatePolyglot();
+                }],
+                ['specter-trigger', 'godmode-tab-btn', activateGodmode]
+            ];
+            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+            const triggers = corners.map(([id, tabId, activate]) => {
+                const trigger = document.getElementById(id);
+                const tab = document.getElementById(tabId);
+                let clickCount = 0;
+                let timer;
+                let flying = false;
+                trigger.addEventListener('click', event => {
+                    event.stopPropagation();
+                    if (flying) return;
+                    clearTimeout(timer);
+                    clickCount++;
+                    if (clickCount === 3) {
+                        clickCount = 0;
+                        flying = true;
+                        deliverCornerUnlock(trigger, tab, nav, reducedMotion.matches, activate, () => {
+                            flying = false;
+                        });
+                    } else {
+                        pulseUnlock(trigger, clickCount, reducedMotion.matches);
+                        timer = setTimeout(() => { clickCount = 0; }, 800);
+                    }
+                });
+                return trigger;
+            });
+
+            const glowRadius = 84;
+            document.addEventListener('pointermove', event => {
+                if (event.pointerType === 'touch') return;
+                triggers.forEach(trigger => {
+                    const rect = trigger.getBoundingClientRect();
+                    const distance = Math.hypot(event.clientX - rect.x - rect.width / 2,
+                        event.clientY - rect.y - rect.height / 2);
+                    const proximity = Math.max(0, 1 - distance / glowRadius);
+                    trigger.style.setProperty('--corner-proximity', proximity.toFixed(2));
+                    trigger.toggleAttribute('data-near', proximity > 0);
+                });
+            }, { passive: true });
+
+            function clearCornerGlow() {
+                triggers.forEach(trigger => {
+                    trigger.style.removeProperty('--corner-proximity');
+                    trigger.removeAttribute('data-near');
+                });
+            }
+
+            document.documentElement.addEventListener('pointerleave', clearCornerGlow);
+            window.addEventListener('blur', clearCornerGlow);
+        }
 
         function activatePolyglot({ navigate = true, announce = true } = {}) {
             state.polyglotMode = true;
@@ -21790,12 +22068,7 @@ Binary data (${formatSize(data.length)})
                 updateMatryoshkaSizeInfo();
             });
 
-            // Easter egg trigger
-            document.getElementById('matryoshka-trigger').addEventListener('click', toggleMatryoshka);
-
-            // Unlock-all easter egg trigger (triple-click bottom-right corner)
-            document.getElementById('polyglot-trigger').addEventListener('click', handlePolyglotClick);
-            document.getElementById('specter-trigger').addEventListener('click', handleSpecterClick);
+            bindCornerUnlocks();
 
             // Bitplane slider for channel visualization
             document.getElementById('bitplane-slider')?.addEventListener('input', (e) => {
