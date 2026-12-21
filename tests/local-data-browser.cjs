@@ -398,6 +398,74 @@ const http = require('node:http');
             openLayerDecode();
         `);
         await check('!document.querySelector(".nw-detection") && !Object.hasOwn(PolyFlow.session.capture().root,"detection")', 'Opening a saved layer clears transient scans and legacy blob links');
+        await evaluate(`
+            await ST3GGSession.configure({enabled:true,inputs:true,outputs:true,rememberPasswords:false});
+            for (const key of ['payload','matryoshkaPayload','godmodePayload']) {
+                state[key+'File']=null;
+                state[key+'FileName']='';
+            }
+            const empty=await ST3GGSession.saveAs('Without payloads');
+            await ST3GGSession.configure({rememberPasswords:true});
+            document.getElementById('f5-password').value='Only for this project';
+            state.matryoshkaMode=state.godmodeActive=true;
+            for (const panel of ['encode','matryoshka','godmode']) {
+                await ST3GGInputPorts.loadInput(panel+'-file-input',new File(['abc'],panel+'.bin'));
+            }
+            await ST3GGSession.saveAs('With payloads');
+            await ST3GGSession.openProject(empty.id);
+        `);
+        await check('!document.getElementById("f5-password").value','An omitted password clears the previous project secret');
+        await check('["encode","matryoshka","godmode"].every(panel=>!document.getElementById(panel+"-file-info").textContent)','Opening an empty project clears all payload labels');
+        await reload();
+        await check('ST3GGSession.active.name==="Without payloads"','Explicitly opened project survives reload without an edit');
+        await check(`
+            const record=(await ST3GGLocalStore.list('projects')).find(p=>p.name==='With payloads');
+            await ST3GGSession.openProject(record.id);
+            return ['encode','matryoshka','godmode'].every(panel=>
+                document.getElementById(panel+'-file-info').textContent===panel+'.bin ('+formatSize(3)+')');
+        `, 'Opening a populated project restores all three filenames and sizes');
+        await check(`
+            const original=HTMLCanvasElement.prototype.toBlob;
+            state.carrierCanvas=document.createElement('canvas');
+            let edited=false;
+            HTMLCanvasElement.prototype.toBlob=function(...args){
+                if(!edited){
+                    edited=true;
+                    document.getElementById('encode-text').value='Changed during save';
+                    ST3GGSession.changed();
+                }
+                return original.apply(this,args);
+            };
+            try { await ST3GGSession.saveAs('During save'); }
+            finally { HTMLCanvasElement.prototype.toBlob=original; }
+            await ST3GGSession.flush();
+            const saved=await ST3GGLocalStore.unpack(ST3GGSession.active.data);
+            return edited && saved.fields['encode-text']==='Changed during save';
+        `, 'Save As keeps newer edits queued for autosave');
+        await check(`
+            const image=new Uint8Array(await (await fetch('assets/polyglot/previews/tree.png')).arrayBuffer());
+            const nested=await PolyCore.writeZip([{name:'note.txt',kind:'file',bytes:new Uint8Array([1])}],image);
+            const source=await PolyCore.writeZip([{name:'inner.png',kind:'file',bytes:nested}],image);
+            const root=await PolyCore.open(source,'outer.png',PolyWorkspace.canvasOf);
+            PolyFlow.session.restore({...PolyFlow.session.capture(),root,selected:root.id,activeFile:null,drafts:[],view:'plan',lastOutput:null});
+            await ST3GGSession.configure({outputs:false});
+            return PolyCore.equal(ST3GGSession.capture().polyglot.root.original,source);
+        `, 'Input-only retention preserves an imported Image + ZIP archive');
+        await check(`
+            const inner=PolyFlow.session.capture().root.entries[0].child;
+            inner.entries[0].bytes=new Uint8Array([42]);
+            PolyCore.dirty(inner);
+            await PolyFlow.workflow.build();
+            const record=await ST3GGSession.saveAs('Inputs only nested');
+            const saved=(await ST3GGLocalStore.unpack(record.data)).polyglot;
+            const entry=saved.root.entries[0];
+            const live=PolyFlow.session.capture();
+            if(!live.lastOutput || !live.root.original || saved.lastOutput || saved.root.original ||
+               entry.bytes || entry.raw?.packed?.length || entry.child.original) return false;
+            const rebuilt=await PolyCore.build(saved.root,PolyWorkspace.adapter);
+            const reopened=await PolyCore.open(rebuilt,'outer.png',PolyWorkspace.canvasOf);
+            return reopened.entries[0].child.entries[0].bytes[0]===42;
+        `, 'Input-only retention excludes generated nested archives and preserves rebuildable edits');
         await evaluate(`await ST3GGSession.clearAll();document.getElementById('encode-text').value='After clear';ST3GGSession.changed();await ST3GGSession.flush();`);
         await check('(await ST3GGLocalStore.list("projects")).length===0 && (await ST3GGLocalStore.list("assets")).length===0 && (await ST3GGLocalStore.list("history")).length===0', 'Clear all removes projects, history and unreferenced assets');
         await reload();

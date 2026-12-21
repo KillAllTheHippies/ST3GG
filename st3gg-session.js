@@ -5,6 +5,7 @@
     const defaults = { enabled: true, inputs: true, outputs: true, history: true, rememberPasswords: false };
     let settings = { ...defaults }, active = null, ready = false, restoring = false, paused = false, temporary = false, timer, queue = Promise.resolve(), dirty = false, lastSignature = '', status = 'Starting local storage…';
     const initialFields = new Map(), initialState = structuredClone(state);
+    let editVersion = 0;
     const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('st3gg-local-data') : null;
     const notice = message => { status = message; document.dispatchEvent(new CustomEvent('st3gg-save-status', { detail: message })); };
     const notifyChange = detail => { channel?.postMessage(detail); document.dispatchEvent(new CustomEvent('st3gg-local-data-change')); };
@@ -32,7 +33,7 @@
         });
         return {
             version: 1, fields: formValues(), state: settings.inputs ? values : {},
-            polyglot: settings.inputs ? PolyFlow.session.capture() : null,
+            polyglot: settings.inputs ? PolyFlow.session.capture({ keepResults: settings.outputs }) : null,
             outputs: artifacts,
             tab: document.querySelector('.tabs .tab.active')?.dataset.tab || 'encode',
             modes: settings.inputs ? { polyglot: !!state.polyglotMode, matryoshka: !!state.matryoshkaMode, godmode: !!state.godmodeActive, textlab: textLabUnlocked } : {}
@@ -55,6 +56,7 @@
         });
     }
     function changed() {
+        if (ready && !restoring) editVersion++;
         if (!saving()) return;
         dirty = true; notice('Unsaved changes'); clearTimeout(timer);
         timer = setTimeout(() => { void flush().catch(() => {}); }, 800);
@@ -70,12 +72,14 @@
             ST3GGWorkflow.resetAnalysis();
             state.aiAgentRunning = false; state.aiAgentAborted = true; state.audioIsPlaying = false;
             for (const el of fields()) {
-                const value = saved.fields[el.id] ?? initialFields.get(el.id);
+                const password = el.type === 'password' || /password/i.test(el.id);
+                const value = saved.fields[el.id] ?? (password ? '' : initialFields.get(el.id));
                 if (value === undefined) continue;
                 if (['checkbox', 'radio'].includes(el.type)) el.checked = !!value; else el.value = String(value);
             }
             if(!settings.rememberPasswords)for(const el of document.querySelectorAll('input[type=password],input[id*=password]'))if(!/api.?key/i.test(el.id))el.value='';
             setPayloadMode(state.payloadMode || 'text');setMatryoshkaPayloadMode(state.matryoshkaPayloadMode || 'text');setGodmodePayloadMode(state.godmodePayloadMode || 'text');
+            ST3GGInputPorts.refreshPayloadLabels();
             setAgentMode(state.aiAgentMode || 'analyze');setCipherMode(state.godmodeCipherMode || 'manual');setGodmodeEmbedMode(state.godmodeEmbedMode || 'lsb');updateTextLabMethod();
             for (const [id, flag] of [['polyglot', 'polyglot'], ['matryoshka', 'matryoshka'], ['godmode', 'godmode'], ['textlab', 'textlab']]) {
                 const tab = document.querySelector(`.tabs [data-tab="${id}"]`); if (tab) tab.style.display = saved.modes?.[flag] ? '' : 'none';
@@ -123,12 +127,28 @@
     async function saveAs(name) {
         if (!name?.trim()) throw new Error('Enter a project name.');
         return serial(async () => {
-            const packed = await S.pack(capture(), settings), record = { id: crypto.randomUUID(), name: name.trim(), revision: 0, created: Date.now(), data: packed.data };
-            active = await S.save(record, packed.assets, 0); paused = false; lastSignature = JSON.stringify(packed.data); dirty = false;
-            notice(temporary || !settings.enabled ? 'Project saved; automatic saving is off' : 'Saved on this device'); notifyChange({ project: active.id }); return active;
+            const capturedVersion = editVersion;
+            const packed = await S.pack(capture(), settings);
+            const record = { id: crypto.randomUUID(), name: name.trim(), revision: 0, created: Date.now(), data: packed.data };
+            active = await S.save(record, packed.assets, 0);
+            paused = false;
+            lastSignature = JSON.stringify(packed.data);
+            dirty = false;
+            if (capturedVersion !== editVersion && saving()) changed();
+            else notice(temporary || !settings.enabled ? 'Project saved; automatic saving is off' : 'Saved on this device');
+            notifyChange({ project: active.id });
+            return active;
         });
     }
-    async function openProject(id) { await flush(); return serial(async () => { const record = await S.get('projects', id); if (!record) throw new Error('Project no longer exists.'); await restore(record); }); }
+    async function openProject(id) {
+        await flush();
+        return serial(async () => {
+            const record = await S.get('projects', id);
+            if (!record) throw new Error('Project no longer exists.');
+            await restore(record);
+            if (!temporary) await S.put('meta', { id: 'active', value: id });
+        });
+    }
     async function configure(values) {
         clearTimeout(timer); settings = retentionSettings(values, settings);
         await serial(() => S.put('meta', { id: 'settings', value: settings }));

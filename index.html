@@ -5036,7 +5036,6 @@
             audioPayloadFileName: null,
             audioSpecartImage: null,
             audioEncodedSamples: null,
-            audioDecodedData: null,
             // AI Agent state
             aiAgentRunning: false,
             aiAgentAborted: false,
@@ -21577,40 +21576,6 @@ Binary data (${formatSize(data.length)})
             ctx.fillText('0Hz', 5, height - 5);
             ctx.fillText(`${Math.round(sampleRate/4)}Hz`, width/2, height - 5);
             ctx.fillText(`${Math.round(sampleRate/2)}Hz`, width - 40, height - 5);
-        }
-
-        // Download encoded audio
-        function downloadAudioResult() {
-            if (!state.audioEncodedSamples || !state.audioBuffer) {
-                notify('No encoded audio to download!', 'error');
-                return;
-            }
-
-            const blob = encodeWAV(state.audioEncodedSamples, state.audioBuffer.sampleRate, 1);
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `stego_audio_${state.audioMethod}.wav`;
-            a.click();
-            URL.revokeObjectURL(url);
-
-            notify('WAV file downloaded!', 'success');
-        }
-
-        // Download decoded audio data
-        function downloadAudioDecoded() {
-            if (!state.audioDecodedData) {
-                notify('No decoded data!', 'error');
-                return;
-            }
-
-            const blob = new Blob([state.audioDecodedData]);
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'audio_decoded.bin';
-            a.click();
-            URL.revokeObjectURL(url);
         }
 
         // ============== EVENT LISTENERS ==============

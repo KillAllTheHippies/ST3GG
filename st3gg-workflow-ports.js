@@ -57,18 +57,26 @@
         });
     }
     textPort('encode.message', 'encode', 'encode-text', 'Encode · use as secret message', () => setPayloadMode('text'));
-    for (const [panel, prefix, upload, info, mode] of [
+    const payloadPorts = [
         ['encode', 'payload', 'encode-file-input', 'encode-file-info', setPayloadMode],
         ['matryoshka', 'matryoshkaPayload', 'matryoshka-file-input', 'matryoshka-file-info', setMatryoshkaPayloadMode],
         ['godmode', 'godmodePayload', 'godmode-file-input', 'godmode-file-info', setGodmodePayloadMode]
-    ]) {
-        const bytesKey = prefix === 'payload' ? 'payloadFile' : prefix + 'File', nameKey = bytesKey + 'Name';
+    ];
+    function refreshPayloadLabels() {
+        for (const [, prefix, , info] of payloadPorts) {
+            const bytes = state[prefix + 'File'];
+            const name = state[prefix + 'FileName'];
+            $(info).textContent = bytes && name ? `${name} (${formatSize(bytes.length)})` : '';
+        }
+    }
+    for (const [panel, prefix, upload, , mode] of payloadPorts) {
+        const bytesKey = prefix + 'File', nameKey = bytesKey + 'Name';
         port({ id: panel + '.file', panel, upload, role: 'Payload file', focus: upload,
             label: `${groups[panel]} · use as payload file`, accepts: () => true,
             occupied: () => !!state[bytesKey],
             receive: async value => {
                 const bytes = new Uint8Array(await value.blob.arrayBuffer()); mode('file'); state[bytesKey] = bytes; state[nameKey] = value.name;
-                $(info).textContent = `${value.name} (${formatSize(bytes.length)})`;
+                refreshPayloadLabels();
                 if (panel === 'encode') updateCapacity(); if (panel === 'matryoshka') updateMatryoshkaSizeInfo();
             }
         });
@@ -146,5 +154,5 @@
             const host = document.createElement('div'); host.className = 'work-input-actions'; $(field).after(host); ST3GGWorkbench.inputButton(host, id);
         }
     });
-    window.ST3GGInputPorts = Object.freeze({ loadInput });
+    window.ST3GGInputPorts = Object.freeze({ loadInput, refreshPayloadLabels });
 })();

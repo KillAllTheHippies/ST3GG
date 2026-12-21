@@ -292,6 +292,7 @@
             if (!zip.image.length) throw new Error(node.name + ": missing image prefix.");
             if (!item.zip) await validateImage(zip.image);
             node.image = zip.image; node.baseImage = zip.image; node.original = item.bytes; node.entries = zip.entries; node.commentBytes = zip.commentBytes; node.dirty = false;
+            node.originalIsInput = true;
             node.validation = 'Imported image and ZIP directory readable; image payload unverified.';
             for (const entry of node.entries) {
                 if (entry.kind === 'folder' || !entry.bytes || !format(entry.bytes)) continue;
@@ -361,6 +362,7 @@
         // Commit only after the entire requested subtree succeeds.
         for (const { node, output, image, status, archiveEntries } of staged) {
             node.baseImage ??= node.image;
+            if (output !== node.original) node.originalIsInput = false;
             node.original = output; node.image = image; node.imageDirty = false; node.dirty = false; node.validation = status;
             for (let i = 0; i < node.entries.length; i++) {
                 node.entries[i].raw = archiveEntries[i].raw;

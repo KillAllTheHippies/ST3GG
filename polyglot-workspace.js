@@ -84,7 +84,7 @@
     function rename(node, value) {
         value = C.path(value.trim()); if (value.endsWith('/')) throw new Error('Enter a filename.');
         const entry = node.parent?.entries.find(e => e.child === node); if (entry) { C.collision(node.parent.entries, value, entry); entry.name = value; }
-        node.name = value; delete node.nameDraft; dirty(node); updateLinkedPreviews();
+        node.name = value; delete node.nameDraft; dirty(node);
     }
     function extension(node) { const list = P.steps(node).filter(s => s.enabled !== false); return list.some(s => s.method === 'F5') ? 'jpg' : list.length ? 'png' : C.format(node.baseImage || node.image) || 'png'; }
     function alignName(node) {
@@ -458,7 +458,6 @@
         const values = resolvedVars(node, extra);
         return String(text).replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, key) => { if (!(key in values)) throw new Error(`Set {{${key}}} for ${node.name}.`); return String(values[key]); });
     }
-    function updateLinkedPreviews() { /* Rendering resolves variables from the current structure. */ }
     function selectedTemplate() { const source=templates.find(t => t.id === templateId) || templates[0];if(!templateDrafts.has(source.id))templateDrafts.set(source.id,structuredClone(source));return templateDrafts.get(source.id); }
     function saveTemplate(tpl, silent=false) { const source=templates.find(t=>t.id===tpl.id);if(source)Object.assign(source,structuredClone(tpl));else templates.push(structuredClone(tpl));if(!silent){progress=`Template “${tpl.name}” saved for this run.`;render();} }
     function applyTemplate(tpl, targets, update = false) {
@@ -1211,9 +1210,29 @@
     let initialSession;
     window.PolyFlow={
         session: {
-            capture() {
+            capture({ keepResults = true } = {}) {
                 const drafts=[];for(const node of nodes())for(const entry of node.entries)if(fileDrafts.has(entry))drafts.push([entry,fileDrafts.get(entry)]);
-                return {root,selected,config,templates,drafts,newFiles:[...newFileDrafts],templateDrafts:[...templateDrafts],activeFile,activeStep,activeComment,templateId,templateTargets:[...templateTargets],canvasCamera,view,workspaceStage,reviewed,generated,runTouched,lastOutput,expanded:[...expanded],expandedContents:[...expandedContents]};
+                const snapshot = {root,selected,config,templates,drafts,newFiles:[...newFileDrafts],templateDrafts:[...templateDrafts],activeFile,activeStep,activeComment,templateId,templateTargets:[...templateTargets],canvasCamera,view,workspaceStage,reviewed,generated,runTouched,lastOutput,expanded:[...expanded],expandedContents:[...expandedContents]};
+                if (keepResults) return snapshot;
+                // Preserve draft references and parent links without changing the live workspace.
+                const inputs = structuredClone({ ...snapshot, lastOutput: null });
+                if (inputs.view === 'results') inputs.view = 'review';
+                for (const node of subtree(inputs.root)) {
+                    if (node.originalIsInput || !node.original) continue;
+                    node.original = null;
+                    node.dirty = true;
+                    node.validation = 'Requires rebuild';
+                    if (node.baseImage && node.image !== node.baseImage) {
+                        node.image = node.baseImage;
+                        node.imageDirty = true;
+                    }
+                    for (const entry of node.entries) {
+                        if (!entry.child || entry.child.originalIsInput) continue;
+                        entry.bytes = null;
+                        if (entry.raw) entry.raw.packed = new Uint8Array();
+                    }
+                }
+                return inputs;
             },
             restore(saved) {
                 saved ??= structuredClone(initialSession);
