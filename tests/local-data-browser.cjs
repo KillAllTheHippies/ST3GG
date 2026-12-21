@@ -234,9 +234,40 @@ const http = require('node:http');
             const assets = zip.entries.filter(entry => entry.name.startsWith('assets/'));
             return assets.length === 1 && !assets.some(entry => ['assets/' + directUploadHash, 'assets/' + workbenchUploadHash].includes(entry.name));
         `, 'A results-only export contains the result and omits the uploaded bytes');
+        await check(`
+            const inputLimit = document.getElementById('processing-limit-zipFile');
+            const expandedLimit = document.getElementById('processing-limit-zipExpanded');
+            const savedLimits = [inputLimit.value, expandedLimit.value];
+            const setLimit = (input, value) => {
+                input.value = value;
+                input.dispatchEvent(new Event('change'));
+            };
+            const count = (await ST3GGLocalStore.list('projects')).length;
+            try {
+                setLimit(inputLimit, 1);
+                let read = false;
+                const oversized = new File([new Uint8Array(1024 ** 2 + 1)], 'oversized.zip');
+                oversized.arrayBuffer = async () => { read = true; return new ArrayBuffer(0); };
+                const fileError = await ST3GGSession.importProject(oversized).catch(error => error.message);
+                setLimit(inputLimit, 2);
+                setLimit(expandedLimit, 1);
+                const payload = new Uint8Array(600 * 1024);
+                const zip = await PolyCore.writeZip([{name:'first',bytes:payload},{name:'second',bytes:payload}]);
+                const zipError = await ST3GGSession.importProject(new File([zip], 'large.zip')).catch(error => error.message);
+                return !read && fileError?.includes('This file exceeds') && zipError?.includes('Expanded ZIP data exceeds') &&
+                    ST3GGSession.active.id === projectB && (await ST3GGLocalStore.list('projects')).length === count;
+            } finally {
+                setLimit(inputLimit, savedLimits[0]);
+                setLimit(expandedLimit, savedLimits[1]);
+            }
+        `, 'Project ZIP import honors both processing limits and leaves the active project intact');
         await evaluate(`
             await ST3GGSession.configure({inputs:true,outputs:false});
             window.retainedInputs = ST3GGSession.capture().outputs.map(({id}) => id);
+            state.decodedData = new TextEncoder().encode('Audio fixture payload');
+            state.decodedFilename = 'audio-fixture.txt';
+            const record = await ST3GGSession.saveAs('Inputs only');
+            window.inputOnlyState = (await ST3GGLocalStore.unpack(record.data)).state;
             await ST3GGSession.configure({outputs:true});
             const run = PolyFlow.session.capture();
             run.root.prompt = 'Project A layer prompt';
@@ -244,6 +275,11 @@ const http = require('node:http');
             run.root.entries.push({name:'project-a-only.txt',kind:'file',bytes:new Uint8Array([42])});
             const canvas = document.createElement('canvas');
             canvas.width = canvas.height = 5;
+            state.encodedResult = canvas;
+            state.workflowResultKind = 'image';
+            await ST3GGWorkflow.recordEncoded();
+            displayExtractedData(new TextEncoder().encode('Project A decoded text'));
+            await ST3GGWorkflow.restoreResults();
             await ST3GGWorkflow.outputCanvas('nested.encoded', canvas, 'a-nested.png', 'Nested image payloads');
             await ST3GGWorkflow.outputCanvas('specter.encoded', canvas, 'project-a.png', 'SPECTER');
             window.projectA = (await ST3GGSession.saveAs('With layers')).id;
@@ -251,6 +287,7 @@ const http = require('node:http');
             document.getElementById('local-save-status').click();
         `);
         await check('retainedInputs.length===2 && retainedInputs.includes("input:decode-image-input") && retainedInputs.includes("upload:workbench-upload.txt")', 'Input retention keeps uploads independently of results');
+        await check('!Object.hasOwn(inputOnlyState,"decodedData") && !Object.hasOwn(inputOnlyState,"decodedFilename")', 'Saving inputs with result retention off excludes audio decode output');
         await wait('[...document.querySelectorAll("#local-data-inventory summary")].some(row => row.textContent.startsWith("Results only ·"))');
         await evaluate(`
             const row = [...document.querySelectorAll('#local-data-inventory summary')].find(row => row.textContent.startsWith('Results only ·'));
@@ -264,6 +301,11 @@ const http = require('node:http');
                 !run.root.entries.some(entry => entry.name === 'project-a-only.txt');
         `, 'Opening a project without saved layers resets the workspace');
         await check(`
+            return ['encode-result','decode-result','quick-decode-result'].every(id => document.getElementById(id).classList.contains('hidden')) &&
+                !document.getElementById('encode-result-preview').hasAttribute('src') &&
+                !document.getElementById('decode-result-content').textContent && !document.getElementById('quick-decode-content').textContent;
+        `, 'Opening a project without standard Encode or Decode results clears the previous output panels');
+        await check(`
             const card = document.getElementById('workflow-result-specter-encoded');
             const previewRevoked = await fetch(oldNestedPreview).then(() => false, () => true);
             card.querySelector('button').click();
@@ -273,6 +315,11 @@ const http = require('node:http');
         `, 'Project restore removes missing result cards and restores the selected project’s downloads');
         await evaluate('await ST3GGSession.openProject(projectA);');
         await check('PolyFlow.session.capture().root.prompt==="Project A layer prompt" && document.querySelector("#workflow-result-nested-encoded h2").textContent==="a-nested.png"', 'Reopening the previous project restores its saved layers and results');
+        await check(`
+            return ['encode-result','decode-result','quick-decode-result'].every(id => !document.getElementById(id).classList.contains('hidden')) &&
+                document.getElementById('encode-result-preview').src.startsWith('blob:') &&
+                document.getElementById('decode-result-content').textContent === 'Project A decoded text';
+        `, 'Opening a saved project rebuilds its standard result panels from its artifacts');
         await evaluate(`await ST3GGSession.clearAll();document.getElementById('encode-text').value='After clear';ST3GGSession.changed();await ST3GGSession.flush();`);
         await check('(await ST3GGLocalStore.list("projects")).length===0 && (await ST3GGLocalStore.list("assets")).length===0 && (await ST3GGLocalStore.list("history")).length===0', 'Clear all removes projects, history and unreferenced assets');
         await reload();
@@ -320,11 +367,19 @@ const http = require('node:http');
         assert.deepEqual(errors, [], 'No uncaught browser errors'); assert.deepEqual(remote, [], 'Persistence never contacted a remote service');
         console.log(`PASS ${checks} browser checks; no remote requests or uncaught errors`);
         if(process.env.LOCAL_DATA_REGRESSION){
-            regression=true;
-            // A fresh tab with normal storage runs the existing application checks.
+            // Give each browser suite empty site data in this temporary profile.
             await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:deniedHook.identifier});
-            await call('Page.navigate',{url:'about:blank'});
-            for(const test of ['workflow-browser.cjs','analysis-browser.cjs','feedback-browser.cjs','navigation-browser.cjs'])await new Promise((resolve,reject)=>{const child=spawn(process.execPath,[path.join(__dirname,test)],{cwd:root,stdio:'inherit',windowsHide:true});child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(Error(test+' failed: '+code)));});
+            for (const test of ['workflow-browser.cjs','analysis-browser.cjs','feedback-browser.cjs','navigation-browser.cjs']) {
+                regression = false;
+                await call('Page.navigate',{url:'about:blank'});
+                await call('Storage.clearDataForOrigin',{origin:new URL(url).origin,storageTypes:'all'});
+                regression = true;
+                await new Promise((resolve, reject) => {
+                    const child = spawn(process.execPath,[path.join(__dirname,test)],{cwd:root,stdio:'inherit',windowsHide:true});
+                    child.on('error',reject);
+                    child.on('exit',code=>code===0?resolve():reject(Error(test+' failed: '+code)));
+                });
+            }
         }
     } finally { socket?.close(); browser.kill(); server.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

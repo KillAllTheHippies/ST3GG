@@ -24,7 +24,7 @@
     function capture() {
         const values = {};
         // Transient processing handles and running flags never resume as live jobs.
-        for (const [key, value] of Object.entries(state)) if (!/Running|Aborted|IsPlaying|Context|Source$|Promise$|Controller$/.test(key) && (settings.outputs || !/Result|extracted|Extracted|Decoded|Encoded|Findings|Artifacts|Report|Inspection/.test(key))) values[key] = value;
+        for (const [key, value] of Object.entries(state)) if (!/Running|Aborted|IsPlaying|Context|Source$|Promise$|Controller$/.test(key) && (settings.outputs || !/Result|extracted|Extracted|decoded|Decoded|Encoded|Findings|Artifacts|Report|Inspection/.test(key))) values[key] = value;
         const artifacts = T.sources().filter(({ id }) => {
             const isInput = id.startsWith('input:') || id.startsWith('upload:');
             return isInput ? settings.inputs : settings.outputs;
@@ -82,7 +82,6 @@
             PolyFlow.session.restore(saved.polyglot);
             T.clear();
             for (const item of saved.outputs) T.publish(item.id, T.artifact(item.value));
-            ST3GGWorkflow.restoreResults();
             // Recreate previews from saved bytes/canvases; never reuse expired object URLs.
             for (const [key, id] of [['carrierCanvas', 'encode-carrier-preview'], ['decodeCanvas', 'decode-image-preview'], ['analyzeCanvas', 'analyze-image-preview'], ['matryoshkaOuterCarrier', 'matryoshka-outer-preview'], ['matryoshkaDecodeCanvas', 'matryoshka-decode-preview'], ['godmodeCarrierCanvas', 'godmode-carrier-preview'], ['godmodeDecodeCanvas', 'godmode-decode-preview'], ['aiAgentRevealCanvas', 'aiagent-reveal-preview'], ['aiAgentConcealCanvas', 'aiagent-conceal-preview']]) {
                 const el = document.getElementById(id); if (!el) continue;
@@ -93,6 +92,7 @@
             }
             updateCapacity(); if(document.getElementById('matryoshka-carrier-list'))refreshMatryoshkaCarrierList();
             for (const fn of [window.updateMethodOptions,window.updateDecodeMethodOptions,window.updateAudioMethodOptions,window.updateAudioDecodeMethodOptions,window.updateTextOverlayPreview,window.toggleZeroWidth]) if (fn) fn();
+            await ST3GGWorkflow.restoreResults();
             if(state.analyzeFile)await ST3GGAnalysis.inspect(state.analyzeFile);
             const tab = document.querySelector(`.tabs [data-tab="${CSS.escape(saved.tab)}"]`);
             const target = tab && tab.style.display !== 'none' ? tab : document.querySelector('.tabs [data-tab="encode"]');
@@ -154,7 +154,7 @@
         const bytes = await PolyCore.writeZip(entries); T.download(T.artifact({ blob: new Blob([bytes], { type: 'application/zip' }), name: record.name.replace(/[^\w .-]/g, '_') + '.st3gg.zip', source: 'Project export' }));
     }
     async function importProject(file) {
-        const zip = await PolyCore.readZip(new Uint8Array(await file.arrayBuffer()));
+        const zip = await PolyCore.readImportZip(file, window.ST3GGProcessingLimits?.get().zip);
         if (zip.entries.some(e => e.issue || e.bytes == null)) throw new Error('Project archive contains unreadable or damaged entries.');
         const manifests = zip.entries.filter(e => e.name === 'project.json'); if (manifests.length !== 1) throw new Error('Choose an ST3GG project export.');
         const manifest = JSON.parse(new TextDecoder().decode(manifests[0].bytes));

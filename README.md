@@ -293,11 +293,9 @@ contained-file, nested-output and ZIP overhead contributions without double-coun
 This handoff is for user-led interactive testing. Syntax checks and targeted
 Chrome captures of the eight approved desktop states passed; image generation
 used local fixtures. See [`design-qa.md`](design-qa.md) for scope and evidence.
-Broad regression/stress testing is deferred until feedback. The older
-`test_polyglot.cjs` UI selectors describe the previous interface
-and will need updating before its UI portion can validate this redesign. Existing
-ZIP/image engine checks and prior reader evidence do not establish compatibility
-for every new multi-payload combination.
+Run `node test_polyglot.cjs` to check the ZIP/image engine and the live workspace
+in Chrome, including import, draft retention, nested editing, and export.
+The test also uses Python with Pillow to validate the exported files independently.
 
 Drafts, template sources, prompts, encoding configuration, layer trees and assets
 are automatically saved to IndexedDB on this device. Returning to the same site

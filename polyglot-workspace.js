@@ -108,7 +108,6 @@
     async function pick(accept = '', multiple = false) {
         return new Promise(resolve => { const f = el('input'); f.type = 'file'; f.accept = accept; f.multiple = multiple; f.onchange = () => resolve([...f.files]); f.oncancel = () => resolve([]); f.click(); });
     }
-    function thumbnailUpdate() { $('nw-root')?.querySelectorAll('[data-focus="resolution-width"],[data-focus="resolution-height"]').forEach(n => n.blur()); }
     function rebuildStructure(count, shape) {
         const old = nodes();
         if (count < old.length && !confirm(`Remove ${old.length - count} layers and their archive contents? Remaining layers keep their files and payloads.`)) return false;

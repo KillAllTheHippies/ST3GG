@@ -6,6 +6,7 @@
     const previewURLs = new Map();
     const loading = new Map();
     let decodeRevision = 0;
+    let restoredEncode = null;
 
     function resetDecodeInput() {
         decodeRevision++;
@@ -14,6 +15,10 @@
             decodeAudioBuffer: null, decodeRawSamples: null,
             extractedData: null, extractedFileName: null, decodedData: null, decodedFilename: null
         });
+        clearDecodeResults();
+    }
+
+    function clearDecodeResults() {
         for (const id of ['decode-result', 'quick-decode-result', 'scan-results', 'matryoshka-results']) $(id).classList.add('hidden');
         for (const id of ['decode-result-content', 'quick-decode-content', 'scan-results-content', 'matryoshka-results-content']) $(id).replaceChildren();
         $('quick-decode-content').style.removeProperty('color');
@@ -131,6 +136,7 @@
         if (state.workflowResultKind === 'audio' && state.audioEncodedSamples) return T.artifact({ blob: encodeWAV(state.audioEncodedSamples, state.workflowAudioSampleRate || state.audioBuffer?.sampleRate, 1), name: name + '.wav', source: 'Encode audio' });
         if (state.encodedJpegResult) return T.artifact({ blob: new Blob([state.encodedJpegResult], { type: 'image/jpeg' }), name: name + '.jpg', source: 'Encode' });
         if (state.encodedPngChunkResult) return T.artifact({ blob: new Blob([state.encodedPngChunkResult], { type: 'image/png' }), name: name + '.png', source: 'Encode' });
+        if (restoredEncode) return T.artifact({ ...restoredEncode, name: name + restoredEncode.name.slice(restoredEncode.name.lastIndexOf('.')) });
         if (!state.encodedResult) throw new Error('Encode an image first.');
         const blob = await new Promise(resolve => state.encodedResult.toBlob(resolve, 'image/png'));
         if (!blob) throw new Error('The encoded image could not be prepared.');
@@ -169,6 +175,7 @@
         }
     });
     async function recordEncoded() {
+        restoredEncode = null;
         if (state.workflowResultKind === 'audio') state.workflowAudioSampleRate = state.audioBuffer.sampleRate;
         $('encode-result').querySelector('h2').textContent = state.workflowResultKind === 'audio' ? 'Encoded audio' : 'Encoded image';
         return T.publish('encode.output', await encodedArtifact());
@@ -202,11 +209,44 @@
         const host = document.createElement('div'); host.className = 'result-actions'; card.append(host);
         const download = document.createElement('button'); download.className = 'btn btn-secondary'; download.textContent = 'Download'; download.onclick = () => T.download(value); host.append(download); T.mount(host, () => value);
     }
-    function restoreResults() {
+    async function restoreResults() {
+        decodeRevision++;
+        clearDecodeResults();
         for (const url of resultURLs.values()) URL.revokeObjectURL(url);
         resultURLs.clear();
         for (const card of document.querySelectorAll('.workflow-result')) card.remove();
-        for (const { id, value } of T.sources()) showResult(id, value);
+
+        const artifacts = new Map(T.sources().map(({ id, value }) => [id, value]));
+        for (const [id, value] of artifacts) showResult(id, value);
+
+        restoredEncode = artifacts.get('encode.output') ?? null;
+        const preview = $('encode-result-preview');
+        const oldURL = preview.getAttribute('src');
+        if (oldURL?.startsWith('blob:')) URL.revokeObjectURL(oldURL);
+        preview.removeAttribute('src');
+        const image = restoredEncode && isImage(restoredEncode);
+        preview.classList.toggle('hidden', !image);
+        $('encode-result').classList.toggle('hidden', !restoredEncode);
+        $('encode-result').querySelector('h2').textContent = restoredEncode?.blob.type.startsWith('audio/') ? 'Encoded audio' : 'Encoded image';
+        $('encode-result-info').textContent = '';
+        if (restoredEncode) {
+            if (image) preview.src = URL.createObjectURL(restoredEncode.blob);
+            $('encode-result-info').textContent = `${restoredEncode.name} · ${formatSize(restoredEncode.blob.size)}`;
+            const extension = restoredEncode.name.lastIndexOf('.');
+            $('download-filename').value = restoredEncode.name.slice(0, extension);
+            $('download-extension').textContent = restoredEncode.name.slice(extension);
+        }
+
+        const decoded = artifacts.get('decode.output');
+        if (decoded) {
+            state.extractedData = new Uint8Array(await decoded.blob.arrayBuffer());
+            state.extractedFileName = decoded.name;
+            const description = decoded.text ?? `File: ${decoded.name}\nSize: ${formatSize(decoded.blob.size)}`;
+            $('decode-result-content').textContent = description;
+            $('quick-decode-content').textContent = description;
+            $('decode-result').classList.remove('hidden');
+            $('quick-decode-result').classList.remove('hidden');
+        }
     }
 
     function attachArtifact(host, artifact) {

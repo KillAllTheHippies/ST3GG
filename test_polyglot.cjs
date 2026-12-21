@@ -197,252 +197,79 @@ async function main() {
         fs.writeFileSync(path.join(outputDir, 'f5.jpg'), Buffer.from(result.jpeg, 'base64'));
         for(const fixture of result.fixtures) fs.writeFileSync(path.join(outputDir, fixture.id+'.png'),Buffer.from(fixture.bytes,'base64'));
         console.log(JSON.stringify({ checks: result.checks, methods: result.methodResults }, null, 2));
-        // Exercise the actual UI and pending-draft behavior in Chrome.
-        await call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:path.join(outputDir,'downloads')});
-        await evaluate("document.querySelector('[data-tab=polyglot]').click()");
-        await new Promise(resolve=>setTimeout(resolve,500));
-        fs.writeFileSync(path.join(outputDir,'flow-01-home.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
-        const guidedName='guided-'+Date.now()+'.png', rebuiltName='guided-rebuilt-'+Date.now()+'.png';
-        fs.writeFileSync(path.join(outputDir,'guided-attachment.bin'),Buffer.from([0,255,8,16,32]));
-        await evaluate(`(async()=>{
-            window.confirm=()=>true;
-            window.flowPause=()=>new Promise(r=>setTimeout(r,30));
-            window.flowReady=async()=>{for(let i=0;i<1000&&document.querySelector('.flow-progress');i++)await flowPause();if(document.querySelector('.flow-progress'))throw new Error('Guided operation timed out');};
-            window.flowClick=async id=>{document.getElementById(id).click();await flowPause();await flowReady();};
-            window.flowNote=async(name,text)=>{await flowClick('flow-add-note');const filename=document.getElementById('flow-note-name');filename.value=name;const body=document.getElementById('flow-note-content');body.value=text;body.dispatchEvent(new Event('input'));await flowClick('flow-save-note');};
-            if(document.querySelector('#poly-advanced').open)throw new Error('Expert controls are exposed by default');
-            if(document.querySelector('.flow-steps')||document.getElementById('flow-next'))throw new Error('Composition still requires navigating steps');
-            if(!document.getElementById('flow-filename')||!document.getElementById('flow-add-files')||!document.getElementById('flow-image-agent'))throw new Error('Image and archive controls are not on the same page');
-            await flowClick('flow-build-direct');
-            if(!document.getElementById('flow-download-again'))throw new Error('Build requires unnecessary wizard steps');
-            if([...document.querySelectorAll('#poly-flow select')].some(e=>e.checkVisibility()))throw new Error('Technical method choices are exposed in the guided flow');
-            await flowNote('AGENTS.md','Guided outer note\\n');
-            await flowClick('flow-add-message');document.getElementById('flow-message-content').value='Guided hidden message';await flowClick('flow-save-message');
-            await flowClick('flow-add-nested');await flowNote('README.md','Nested note\\n');
-            await flowClick('flow-add-nested');await flowNote('README.md','Deep note\\n');
-            await flowClick('flow-back');
-            await flowClick('flow-back');
-            await flowClick('flow-add-nested');await flowNote('notes.txt','Untouched sibling\\n');await flowClick('flow-back');
-        })()`);
-        // Inline editing leaves image and archive controls available on the composition page.
-        async function pointerClick(x,y) {
-            await call('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});
-            await call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
-            await new Promise(r=>setTimeout(r,80));
-        }
-        await evaluate(`(async()=>{
-            if(!document.getElementById('flow-image-agent')||!document.getElementById('flow-upload-cover'))throw new Error('Carrier actions hidden from composition');
-            if(document.querySelector('[data-tab=polyglot]').textContent!=='Nested polyglots')throw new Error('Unclear workspace tab');
-            await flowClick('flow-add-note');
-            const name=document.getElementById('flow-note-name');name.value='draft.txt';name.dispatchEvent(new Event('input'));
-            const text=document.getElementById('flow-note-content');text.value='Retained on dismissal';text.dispatchEvent(new Event('input'));
-        })()`);
-        assert(await evaluate(`!document.getElementById('poly-flow-dialog').matches(':modal') && document.getElementById('flow-inline-archive').contains(document.getElementById('poly-flow-dialog'))`),'Text editor opens outside the composition');
-        await evaluate(`document.querySelector('.flow-dialog-heading button').click()`);
-        await evaluate(`(async()=>{
-            await flowClick('flow-add-note');
-            if(document.getElementById('flow-note-name').value!=='draft.txt'||document.getElementById('flow-note-content').value!=='Retained on dismissal')throw new Error('New text draft lost on backdrop dismissal');
-            [...document.querySelectorAll('#poly-flow-dialog button')].find(b=>b.textContent==='Discard changes').click();await flowPause();
-            await flowClick('flow-add-message');
-            const text=document.getElementById('flow-message-content');text.value='Retained payload draft';text.dispatchEvent(new Event('input'));
-        })()`);
-        await evaluate(`document.querySelector('.flow-dialog-heading button').click()`);
-        await evaluate(`(async()=>{
-            await flowClick('flow-add-message');
-            if(document.getElementById('flow-message-content').value!=='Retained payload draft')throw new Error('Payload draft lost on dismissal');
-            [...document.querySelectorAll('#poly-flow-dialog button')].find(b=>b.textContent==='Discard draft').click();await flowPause();
-            const settings=[...document.querySelectorAll('.flow-inline-options > summary')].find(e=>e.textContent==='Encoding method, file payload & capacity');settings.click();await flowPause();
-            if(document.querySelector('#poly-advanced').open)throw new Error('Encoding opened a separate workspace');
-            if(!settings.parentElement.querySelector('select').checkVisibility())throw new Error('Inline encoding controls missing');
-            const section=title=>[...document.querySelectorAll('.flow-inline-options')].find(e=>e.firstElementChild.textContent===title);
-            let method=section('Encoding method, file payload & capacity').querySelector('select');
-            method.value='SPECTER';method.dispatchEvent(new Event('change'));await flowPause();
-            section('Detect or decode an existing image payload').firstElementChild.click();await flowPause();
-            let decoder=section('Detect or decode an existing image payload').querySelector('select');
-            decoder.value='PALETTE';decoder.dispatchEvent(new Event('change'));await flowPause();
-            method=section('Encoding method, file payload & capacity').querySelector('select');
-            if(method.value!=='SPECTER')throw new Error('Inline decoding changed encoding settings');
-            method.value='LSB';method.dispatchEvent(new Event('change'));await flowPause();
-            section('Encoding method, file payload & capacity').firstElementChild.click();
-            section('Detect or decode an existing image payload').firstElementChild.click();
-            document.getElementById('poly-advanced').showModal();
-        })()`);
-        await pointerClick(5,5);
-        assert(!await evaluate(`document.getElementById('poly-advanced').open`),'Backdrop did not dismiss encoding tools');
-        await evaluate(`showChecklistModal()`);
-        await pointerClick(5,5);
-        assert(await evaluate(`document.getElementById('checklist-modal').style.display==='none'`),'Backdrop did not dismiss analysis checklist');
-        await evaluate(`(async()=>{document.querySelector('.flow-project-menu > summary').click();})()`);
-        await pointerClick(5,5);
-        assert(!await evaluate(`document.querySelector('.flow-project-menu').open`),'Project menu did not dismiss outside');
-        console.log('PASS: unified composition, inline text and encoding, retained drafts, legacy modal and menu dismissal.');
-        async function attachFile(selector, file) {
-            const {root:documentRoot}=await call('DOM.getDocument');
-            const {nodeId}=await call('DOM.querySelector',{nodeId:documentRoot.nodeId,selector});
-            assert(nodeId,'Missing upload control: '+selector);
-            await call('DOM.setFileInputFiles',{nodeId,files:[file]});
-            await evaluate('(async()=>{await flowPause();await flowReady();})()');
-        }
-        await attachFile('#flow-files',path.join(outputDir,'guided-attachment.bin'));
-        await new Promise(resolve=>setTimeout(resolve,300));
-        fs.writeFileSync(path.join(outputDir,'flow-02-contents.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
-        await evaluate(`(async()=>{const name=document.getElementById('flow-filename');name.value=${JSON.stringify(guidedName)};name.dispatchEvent(new Event('input'));})()`);
-        fs.writeFileSync(path.join(outputDir,'flow-03-cover.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
-        await evaluate(`(async()=>{
-            await flowClick('flow-size-map');
-            if(!document.querySelector('.flow-size-bar')||!document.querySelector('.flow-size-tree'))throw new Error('Size map is missing graph or hierarchy');
-        })()`);
-        fs.writeFileSync(path.join(outputDir,'flow-size-map.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
-        await evaluate(`(async()=>{
-            document.querySelector('.flow-dialog-heading button').click();await flowPause();
-            window.__agentRealFetch=window.fetch;window.__agentRequests=[];
-            const canvas=document.createElement('canvas');canvas.width=320;canvas.height=240;canvas.getContext('2d').fillRect(0,0,320,240);
-            const data=await PolyWorkspace.canvasBytes(canvas);let binary='';for(const b of data)binary+=String.fromCharCode(b);const image=btoa(binary);
-            window.fetch=async(url,options={})=>{
-                if(String(url).endsWith('/images')&&options.method==='POST'){
-                    if(options.signal?.aborted)throw new DOMException('Cancelled','AbortError');
-                    if(window.__agentFailure)return new Response(JSON.stringify({error:{message:'Mock provider rejected image generation'}}),{status:400});
-                    const body=JSON.parse(options.body);window.__agentRequests.push(body);
-                    return new Response(JSON.stringify({data:[{b64_json:image,media_type:'image/png'}],usage:{cost:0}}),{status:200,headers:{'Content-Type':'application/json'}});
-                }
-                if(String(url).endsWith('/images/models'))return new Response(JSON.stringify({data:[{id:'test/image-model',architecture:{output_modalities:['image']}}]}),{status:200});
-                if(String(url).startsWith('https://openrouter.ai/'))throw new Error('Unexpected provider request in test');
-                return window.__agentRealFetch(url,options);
-            };
-            ST3GGImageAgent.configure({apiKey:'test-placeholder-not-a-secret',model:'test/image-model'});
-            const models=await ST3GGImageAgent.models();if(models[0].id!=='test/image-model')throw new Error('Image model discovery failed');
-            window.__agentFailure=true;
-            try {await ST3GGImageAgent.generate({prompt:'Failure test'});throw new Error('Provider failure was not reported');}catch(e){if(!e.message.includes('Mock provider'))throw e;}finally{window.__agentFailure=false;}
-            const aborted=new AbortController();aborted.abort();
-            try{await ST3GGImageAgent.generate({prompt:'Cancel test',signal:aborted.signal});throw new Error('Provider cancellation was not reported');}catch(e){if(e.name!=='AbortError')throw e;}
-            document.getElementById('aiagent-image-prompt').value='Legacy Agent shared service test';await generateCarrierImage();
-            if(!state.aiAgentConcealCanvas || window.__agentRequests.length!==1)throw new Error('Existing Agent tab is not using the shared image service');
-            window.__agentRequests=[];
-            await flowClick('flow-image-agent');
-            document.getElementById('flow-agent-prompt').value='A textured astronomical photograph';document.getElementById('flow-agent-scope').value='all';document.getElementById('flow-agent-edge').value='160';
-            await flowClick('flow-agent-generate');
-            if(window.__agentRequests.length!==4||document.querySelectorAll('.flow-agent-preview').length!==4)throw new Error('Agent did not prepare one real model response per layer');
-            if(window.__agentRequests.some(body=>Object.keys(body).some(key=>!['model','prompt'].includes(key))))throw new Error('Agent transmitted unexpected archive/config data');
-            if(document.getElementById('flow-agent-apply').disabled)throw new Error('Agent previews cannot be applied');
-        })()`);
-        fs.writeFileSync(path.join(outputDir,'flow-agent-previews.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
-        await evaluate(`(async()=>{
-            await flowClick('flow-agent-apply');
-            window.fetch=window.__agentRealFetch;
-        })()`);
-        await evaluate("flowClick('flow-build-direct')");
-        assert(await evaluate("!!document.getElementById('flow-download-again')"),'Guided creation did not reach success');
-        for(let i=0;i<100&&!fs.existsSync(path.join(outputDir,'downloads',guidedName));i++)await new Promise(r=>setTimeout(r,50));
-        const guidedBytes=new Uint8Array(fs.readFileSync(path.join(outputDir,'downloads',guidedName)));
-        const guidedZip=await C.readZip(guidedBytes);
-        assert(C.equal(guidedZip.entries.find(e=>e.name==='guided-attachment.bin').bytes,new Uint8Array([0,255,8,16,32])));
-        await evaluate(`(async()=>{const rootImage=${JSON.stringify(Buffer.from(guidedZip.image).toString('base64'))};const raw=Uint8Array.from(atob(rootImage),c=>c.charCodeAt(0));if(new TextDecoder().decode(await PolyWorkspace.decodePayload({settings:{method:'LSB',options:{channels:'RGB',bits:1}}},raw,await PolyWorkspace.canvasOf(raw)))!=='Guided hidden message')throw new Error('Default message encoding failed');})()`);
-        await new Promise(resolve=>setTimeout(resolve,300));
-        fs.writeFileSync(path.join(outputDir,'flow-05-success.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
-        await attachFile('#flow-menu-open-file',path.join(outputDir,'downloads',guidedName));
-        await evaluate(`(async()=>{
-            const open=async text=>{const target=[...document.querySelectorAll('.flow-entry')].find(b=>b.querySelector('strong').textContent===text);if(!target)throw new Error('Missing guided item '+text);target.click();await flowPause();};
-            await open('nested-image.png');await open('nested-image.png');await open('README.md');
-            const note=document.getElementById('flow-note-content');note.value+='Edited after reopening.\\n';note.dispatchEvent(new Event('input'));await flowClick('flow-save-note');
-            await flowClick('flow-back');await flowClick('flow-back');
-            const name=document.getElementById('flow-filename');name.value=${JSON.stringify(rebuiltName)};name.dispatchEvent(new Event('input'));await flowClick('flow-build-direct');
-        })()`);
-        for(let i=0;i<100&&!fs.existsSync(path.join(outputDir,'downloads',rebuiltName));i++)await new Promise(r=>setTimeout(r,50));
-        const guidedRebuilt=new Uint8Array(fs.readFileSync(path.join(outputDir,'downloads',rebuiltName)));
-        const guidedReopened=await C.readZip(guidedRebuilt);
-        assert(C.equal(guidedReopened.image,guidedZip.image),'Guided archive edits altered outer image bytes');
-        assert(C.equal(guidedReopened.entries.find(e=>e.name==='nested-image-2.png').bytes,guidedZip.entries.find(e=>e.name==='nested-image-2.png').bytes),'Guided edit altered sibling bytes');
-        const guidedA=await C.readZip(guidedReopened.entries.find(e=>e.name==='nested-image.png').bytes);
-        const guidedDeep=await C.readZip(guidedA.entries.find(e=>e.name==='nested-image.png').bytes);
-        assert(new TextDecoder().decode(guidedDeep.entries[0].bytes).includes('Edited after reopening.'));
-        assert(C.equal(new Uint8Array(fs.readFileSync(path.join(outputDir,'downloads',guidedName))),guidedBytes),'Opening changed original file');
-        console.log('PASS: guided creation, default cover/message, notes, binary upload, branching, real download, reopening, deep edit, byte preservation.');
-        await evaluate(`(async()=>{document.getElementById('poly-advanced').showModal();document.getElementById('poly-new').click();await flowPause();})()`);
-        fs.writeFileSync(path.join(outputDir,'ux-00-demo-picker.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
-        await evaluate(`(async () => {
-            window.confirm=()=>true;
-            const answers=['128','noise','AGENTS.md','child.png']; window.prompt=()=>answers.shift();
-            document.querySelector('[data-tab="polyglot"]').click();
-            const click=text=>[...document.querySelectorAll('#polyglot-panel button')].find(b=>b.textContent===text).click();
-            click('Generate carrier'); await new Promise(r=>setTimeout(r,200));
-            click('Manage archive contents'); await new Promise(r=>setTimeout(r,20));
-            document.querySelector('.poly-add-menu summary').click();
-            click('New text file'); await new Promise(r=>setTimeout(r,20));
-            const editor=document.querySelector('.poly-editor'); editor.value='pending draft\\n'; editor.dispatchEvent(new Event('input'));
-            document.querySelector('#poly-tree summary button').click();
-            const file=[...document.querySelectorAll('#poly-tree button')].find(b=>b.textContent.includes('AGENTS.md')); file.click();
-            if(document.querySelector('.poly-editor').value!=='pending draft\\n') throw new Error('Draft lost on selection');
-            click('Save text changes'); await new Promise(r=>setTimeout(r,20));
-            document.querySelector('#poly-tree summary button').click(); click('Add nested image');
-            await new Promise(r=>setTimeout(r,20));
-            if(!document.querySelector('#poly-tree').textContent.includes('child.png'))throw new Error('Child action failed');
-            document.querySelector('#poly-tree summary button').click();
-        })()`);
-        for(const demoId of ['image-archive','branches','reopen-edit','techniques']) {
-        await evaluate(`(async () => {
-            const pause=()=>new Promise(r=>setTimeout(r,30));
-            const click=text=>[...document.querySelectorAll('#polyglot-panel button')].find(b=>b.textContent===text).click();
-            const ready=async()=>{for(let i=0;i<1000 && document.querySelector('#poly-controls').disabled;i++)await pause();if(document.querySelector('#poly-controls').disabled)throw new Error('Demo timed out');};
-            const id=${JSON.stringify(demoId)};
-            {
-                document.querySelector('#poly-demo-'+id).click(); await pause(); await ready();
-                if(document.querySelector('#poly-demo-guide').hidden)throw new Error('Demo guide is missing for '+id);
-                if(id==='image-archive') {
-                    document.querySelector('#poly-task-image').click();await pause();
-                    if(!document.querySelector('#poly-view-image[aria-pressed="true"]'))throw new Error('Image task did not select its section');
-                    document.querySelector('#poly-view-inspect').click();await pause();
-                    const method=document.querySelector('#poly-detail select');method.value='PALETTE';method.dispatchEvent(new Event('change'));await pause();
-                    document.querySelector('#poly-view-image').click();await pause();
-                    if(document.querySelector('#poly-detail select').value!=='LSB')throw new Error('Inspect controls overwrote encoding settings');
-                } else {
-                    document.querySelector('#poly-task-'+(id==='reopen-edit'?'import':'tree')).click();await pause();
-                    if(!document.querySelector('.poly-entry-table'))throw new Error('Archive task did not open archive contents');
-                }
-                for(const taskId of ['jpeg','specter']) {
-                    const task=document.querySelector('#poly-task-'+taskId);
-                    if(task) {task.click();await pause();if(!document.querySelector('#poly-view-image[aria-pressed="true"]'))throw new Error('Settings task did not open image section');}
-                }
-                if(id!=='techniques') {
-                    document.querySelector('#poly-task-edit').click();await pause();
-                    if(document.querySelector('#poly-task-edit').closest('li').dataset.complete==='true')throw new Error('Edit completed without saving a change');
-                    const input=document.querySelector('.poly-editor');
-                    input.value+='\\nSaved via demo flow.\\n';input.dispatchEvent(new Event('input'));
-                    click('Save text changes');await pause();
-                    if(document.querySelector('#poly-task-edit').closest('li').dataset.complete!=='true')throw new Error('Edit task completed before or failed to complete after save');
-                }
-                document.querySelector('#poly-task-build').click();await pause();await ready();
-                if(document.querySelector('#poly-download').disabled)throw new Error('Demo output was not built: '+id+' '+document.querySelector('#poly-status').textContent);
-                if(document.querySelector('#poly-task-build').closest('li').dataset.complete!=='true')throw new Error('Build task not complete for '+id);
-                if(id==='reopen-edit' && !document.querySelector('.poly-demo-report').textContent.includes('Preservation checks passed'))throw new Error('No preservation comparison');
-                if(id==='image-archive') {
-                    document.querySelector('#poly-task-decode').click();await pause();click('Decode selected method');await pause();await ready();
-                    if(document.querySelector('#poly-task-decode').closest('li').dataset.complete!=='true')throw new Error('Payload decode task did not complete');
-                }
-                if([...document.querySelectorAll('.poly-demo-tasks li')].some(row=>row.dataset.complete!=='true'))throw new Error('Incomplete flow: '+id);
+        // Exercise the current editor against the branching fixture built above.
+        const editedName = 'workspace-edit-' + Date.now() + '.png';
+        const downloadDir = path.join(outputDir, 'downloads');
+        await call('Browser.setDownloadBehavior', {behavior:'allow', downloadPath:downloadDir});
+        async function waitFor(expression, label) {
+            for (let attempt = 0; attempt < 160; attempt++) {
+                if (await evaluate(expression)) return;
+                await new Promise(resolve => setTimeout(resolve, 50));
             }
-            window.scrollTo(0,0);
-        })()`);
-        await new Promise(resolve=>setTimeout(resolve,500));
-        const metrics=await call('Page.getLayoutMetrics');
-        fs.writeFileSync(path.join(outputDir,'ux-'+demoId+'.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:Math.ceil(metrics.cssContentSize.width),height:Math.ceil(metrics.cssContentSize.height),scale:1}})).data,'base64'));
-        console.log('PASS: complete UI demo flow '+demoId);
+            throw new Error(label);
         }
-        await evaluate(`(async()=>{window.confirm=()=>false;document.querySelector('#poly-demo-branches').click();await new Promise(r=>setTimeout(r,50));if(!document.querySelector('#poly-demo-guide').textContent.includes('Technique sampler'))throw new Error('Declining a demo replacement lost the current project');window.confirm=()=>true;})()`);
-        fs.writeFileSync(path.join(outputDir, 'ux-demo-sampler.png'), Buffer.from((await call('Page.captureScreenshot', {format:'png'})).data,'base64'));
-        fs.writeFileSync(path.join(outputDir, 'desktop.png'), Buffer.from((await call('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
-        await evaluate("document.getElementById('poly-close-advanced').click()");
-        await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
-        assert(await evaluate("document.querySelector('#polyglot-panel').getBoundingClientRect().right <= innerWidth + 1"));
-        assert(await evaluate("document.querySelector('#poly-flow').scrollWidth <= document.querySelector('#poly-flow').clientWidth + 1"),'Guided composer overflows on mobile');
-        assert(await evaluate("document.getElementById('flow-build-direct').getBoundingClientRect().bottom <= innerHeight+1"),'Continue is below the viewport on mobile');
-        assert(await evaluate("!document.querySelector('#poly-advanced').open && ![...document.querySelectorAll('#poly-flow select')].some(e=>e.checkVisibility())"),'Advanced settings leaked into the mobile flow');
-        fs.writeFileSync(path.join(outputDir, 'mobile.png'), Buffer.from((await call('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
-        await evaluate("document.getElementById('flow-filename').scrollIntoView({block:'center'})");
-        assert(await evaluate("document.querySelector('#poly-flow').scrollWidth <= document.querySelector('#poly-flow').clientWidth+1"),'Cover controls overflow on mobile');
-        fs.writeFileSync(path.join(outputDir,'flow-mobile-cover.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
+        await evaluate(`(async () => {
+            activatePolyglot({navigate:true, announce:false});
+            const data = await (await fetch('/.polyglot-test/outer.png')).arrayBuffer();
+            const file = new File([data], ${JSON.stringify(editedName)}, {type:'image/png'});
+            const click = HTMLInputElement.prototype.click;
+            HTMLInputElement.prototype.click = function () {
+                if (this.type !== 'file') return click.call(this);
+                const selection = new DataTransfer();
+                selection.items.add(file);
+                this.files = selection.files;
+                this.dispatchEvent(new Event('change'));
+            };
+            try {
+                [...document.querySelectorAll('.nw-header-actions button')]
+                    .find(button => button.textContent === 'Import image + ZIP…').click();
+            } finally {
+                HTMLInputElement.prototype.click = click;
+            }
+        })()`);
+        await waitFor('document.querySelectorAll(".nw-node").length === 4', 'Import did not render all four layers');
+        await evaluate(`(() => {
+            document.querySelector('.nw-node[aria-label="Select deeper.png"]').click();
+            window.openDeepNote = () => [...document.querySelectorAll('.nw-inspector .nw-file-name')]
+                .find(button => button.textContent === 'README.md').click();
+            openDeepNote();
+            const contents = document.querySelector('.nw-file-text');
+            if (contents.value.trim() !== 'original') throw new Error('Imported note is missing');
+            contents.value = 'Edited in the workspace\\n';
+            contents.dispatchEvent(new Event('input'));
+            document.querySelector('.nw-editor [aria-label="Close editor"]').click();
+            openDeepNote();
+            if (document.querySelector('.nw-file-text').value.trim() !== 'Edited in the workspace') {
+                throw new Error('Closing the file editor lost its draft');
+            }
+            [...document.querySelectorAll('.nw-editor button')]
+                .find(button => button.textContent === 'Save to deeper.png ZIP').click();
+            if (document.querySelector('#nw-primary').textContent !== 'Build & download') {
+                throw new Error('Saving the draft did not make the updated archive buildable');
+            }
+            document.querySelector('#nw-primary').click();
+        })()`);
+        const editedPath = path.join(downloadDir, editedName);
+        for (let attempt = 0; attempt < 160 && !fs.existsSync(editedPath); attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        assert(fs.existsSync(editedPath), 'Workspace did not download the rebuilt archive');
+        const original = await C.readZip(new Uint8Array(Buffer.from(result.original, 'base64')));
+        const edited = await C.readZip(new Uint8Array(fs.readFileSync(editedPath)));
+        const entry = (zip, name) => zip.entries.find(item => item.name === name).bytes;
+        assert(C.equal(original.image, edited.image), 'Archive edits changed the outer image');
+        assert(C.equal(entry(original, 'branch-b.png'), entry(edited, 'branch-b.png')), 'Archive edits changed the untouched sibling');
+        const branch = await C.readZip(entry(edited, 'branch-a.png'));
+        const deep = await C.readZip(entry(branch, 'deeper.png'));
+        assert.equal(new TextDecoder().decode(entry(deep, 'README.md')).trim(), 'Edited in the workspace');
+
+        await evaluate(`document.querySelector('[aria-label="Inspect detailed size map"]').click()`);
+        assert(await evaluate('document.querySelectorAll(".nw-editor .nw-size-layer").length === 4'), 'Size map should list every layer');
+        await call('Emulation.setDeviceMetricsOverride', {width:390, height:844, deviceScaleFactor:1, mobile:false});
+        assert(await evaluate('document.querySelector("#nw-root").getBoundingClientRect().right <= innerWidth + 1'), 'Workspace overflows on mobile');
         assert.deepEqual(errors, []);
-        console.log('PASS: real Chrome UI, draft retention, branching, responsive bounds; no page exceptions.');
-        execFileSync('python', ['-c', `
+        console.log('PASS: Chrome workspace import, draft retention, nested editing, export, size map and responsive bounds.');
+        execFileSync(process.env.PYTHON || 'python', ['-c', `
 import io, zipfile
 from pathlib import Path
 from PIL import Image
@@ -455,7 +282,7 @@ def inspect(data):
             raw=z.read(name)
             if raw[:4] in (b'\\x89PNG', b'\\xff\\xd8\\xff\\xe0') and zipfile.is_zipfile(io.BytesIO(raw)): inspect(raw)
 for name in ('outer.png','rebuilt.png','f5.jpg','image-archive.png','branches.png','reopen-edit.png','techniques.png'): inspect((base/name).read_bytes())
-for name in (${JSON.stringify(guidedName)}, ${JSON.stringify(rebuiltName)}): inspect((base/'downloads'/name).read_bytes())
+inspect((base/'downloads'/${JSON.stringify(editedName)}).read_bytes())
 with zipfile.ZipFile(base/'rebuilt.png') as z:
     with zipfile.ZipFile(io.BytesIO(z.read('branch-a.png'))) as a:
         with zipfile.ZipFile(io.BytesIO(a.read('deeper.png'))) as d:

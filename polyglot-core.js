@@ -265,16 +265,23 @@
         for (let n = node; n; n = n.parent) names.push(n.name);
         return names.reverse().join(' → ');
     }
-    async function open(bytes, name, validateImage, signal, progress = () => {}, bounds = importLimits) {
-        if (bytes.length > bounds.fileBytes) throw new ImportLimitError(limitMessage("This file", bounds.fileBytes));
+    function importBudget(expandedBytes) {
         let expanded = 0;
         const checkBudget = size => {
-            if (size > bounds.expandedBytes - expanded) throw new ImportLimitError(limitMessage("Expanded ZIP data", bounds.expandedBytes));
+            if (size > expandedBytes - expanded) throw new ImportLimitError(limitMessage("Expanded ZIP data", expandedBytes));
         };
-        const budget = {
+        return {
             check: checkBudget,
             consume(size) { checkBudget(size); expanded += size; }
         };
+    }
+    async function readImportZip(file, bounds = importLimits) {
+        if (file.size > bounds.fileBytes) throw new ImportLimitError(limitMessage("This file", bounds.fileBytes));
+        return readZip(new Uint8Array(await file.arrayBuffer()), undefined, importBudget(bounds.expandedBytes));
+    }
+    async function open(bytes, name, validateImage, signal, progress = () => {}, bounds = importLimits) {
+        if (bytes.length > bounds.fileBytes) throw new ImportLimitError(limitMessage("This file", bounds.fileBytes));
+        const budget = importBudget(bounds.expandedBytes);
         const root = layer(name), queue = [{ node: root, bytes }];
         while (queue.length) {
             check(signal);
@@ -363,5 +370,5 @@
         }
         return results.get(root);
     }
-    global.PolyCore = { limits, importLimits, tick, check, equal, crc, path, collision, concat, format, hasImageArchive, carrierImage, unpack, readZip, writeZip, layer, dirty, open, build, reserveIds: value => { serial = Math.max(serial, value); } };
+    global.PolyCore = { limits, importLimits, tick, check, equal, crc, path, collision, concat, format, hasImageArchive, carrierImage, unpack, readZip, readImportZip, writeZip, layer, dirty, open, build, reserveIds: value => { serial = Math.max(serial, value); } };
 })(globalThis);
